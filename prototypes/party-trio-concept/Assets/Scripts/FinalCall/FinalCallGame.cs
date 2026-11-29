@@ -8,6 +8,8 @@ namespace PartyTrio.FinalCall
 {
     /// <summary>
     /// 파이널 콜: draws the generated airport with boxes and the travellers as capsules.
+    /// Seen in first person through the eyes of traveller 0; the mouse (or Q/E and the
+    /// left/right arrows) turns the view.
     /// People only glide and bob (walk and run); every mission is a hand-operation window.
     /// </summary>
     public class FinalCallGame : MiniGame
@@ -23,8 +25,8 @@ namespace PartyTrio.FinalCall
         int travellers = 2;
         bool paused;
         FinalCallSim sim;
-        float acc, camYaw;
-        Vector3 camPos;
+        const float EyeHeight = 1.65f, MouseDeg = 2.4f;
+        float acc, camYaw, camPitch;
         Spot target;
         string hint = "";
 
@@ -32,13 +34,14 @@ namespace PartyTrio.FinalCall
         readonly List<GameObject> dots = new List<GameObject>();
         readonly Dictionary<Spot, GameObject> gateGo = new Dictionary<Spot, GameObject>();
         readonly Dictionary<Spot, List<GameObject>> queueGo = new Dictionary<Spot, List<GameObject>>();
-        GameObject ring;
+        GameObject ring, beacon;
 
         void Start()
         {
             seedText = Random.Range(1, 9999).ToString();
             Cam.backgroundColor = Prim.Hex("#090b14");
-            Cam.fieldOfView = 55f;
+            Cam.fieldOfView = 72f;
+            Cam.nearClipPlane = 0.08f;
             RenderSettings.ambientLight = new Color(0.62f, 0.64f, 0.75f);
             Sun.color = Color.white;
             Sun.intensity = 0.7f;
@@ -72,8 +75,7 @@ namespace PartyTrio.FinalCall
                 else if (e == "board") Sfx.Beep(700, 0.2f, 0.3f);
             };
             BuildWorld();
-            acc = 0; paused = false; camYaw = 0;
-            camPos = new Vector3(sim.P[0].X, 15, sim.P[0].Z - 12);
+            acc = 0; paused = false; camYaw = 0; camPitch = 0;
             phase = Phase.Play;
         }
 
@@ -177,8 +179,31 @@ namespace PartyTrio.FinalCall
             }
             for (int i = 0; i < sim.P.Count; i++) people.Add(Prim.Person(root, i == 0 ? "나" : "일행" + i, Prim.Hex(PersonHex[i]), true));
             for (int i = 0; i < 48; i++) dots.Add(Prim.Ball(root, "guide", Vector3.zero, 0.28f, Color.white, 2.2f));
+            people[0].gameObject.SetActive(false);   // first person: my own body would block the view
             ring = Prim.Cyl(root, "target", Vector3.zero, 3.4f, 0.05f, Color.white, 1.8f);
+            // tall light pillar over the next place, seen above the walls from anywhere
+            beacon = Prim.Box(root, "beacon", Vector3.zero, new Vector3(0.35f, 14f, 0.35f), Color.white, 2.2f);
         }
+
+        // Mouse look reads the legacy axes; with only the new Input System active these throw, and Q/E still turn.
+        static float MouseAxis(string name)
+        {
+            try { return Input.GetAxisRaw(name); } catch (System.Exception) { return 0f; }
+        }
+
+        static void LockMouse(bool on)
+        {
+            Cursor.lockState = on ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !on;
+        }
+
+        void OnDestroy()
+        {
+            LockMouse(false);
+            if (Host != null && Host.Cam != null) Host.Cam.nearClipPlane = 0.3f;
+        }
+
+        void OnApplicationFocus(bool focus) { if (!focus) LockMouse(false); }
 
         static Color KindColor(string kind)
         {
@@ -191,6 +216,7 @@ namespace PartyTrio.FinalCall
 
         void Update()
         {
+            LockMouse(phase == Phase.Play && !paused);
             if (phase == Phase.Setup)
             {
                 if (Keys.Down(KeyCode.Return)) Begin();
@@ -212,8 +238,15 @@ namespace PartyTrio.FinalCall
                         if (Keys.Down(KeyCode.X)) sim.MiniKey(FinalCallSim.KeyLeave);
                     }
                     else if (Keys.Down(KeyCode.Space)) sim.Interact();
-                    camYaw += Keys.Axis(KeyCode.Q, KeyCode.E) * 110f * Time.deltaTime;
-                    float ax = Mathf.Clamp(Keys.Axis(KeyCode.A, KeyCode.D) + Keys.Axis(KeyCode.LeftArrow, KeyCode.RightArrow), -1, 1);
+                    float ax = 0;
+                    if (sim.Mini == null)
+                    {
+                        // the arrows turn instead of strafing, so the game is playable with one hand and no mouse
+                        float turn = Mathf.Clamp(Keys.Axis(KeyCode.Q, KeyCode.E) + Keys.Axis(KeyCode.LeftArrow, KeyCode.RightArrow), -1, 1);
+                        camYaw += turn * 120f * Time.deltaTime + MouseAxis("Mouse X") * MouseDeg;
+                        camPitch = Mathf.Clamp(camPitch - MouseAxis("Mouse Y") * MouseDeg, -55f, 60f);
+                        ax = Keys.Axis(KeyCode.A, KeyCode.D);
+                    }
                     float az = Mathf.Clamp(Keys.Axis(KeyCode.S, KeyCode.W) + Keys.Axis(KeyCode.DownArrow, KeyCode.UpArrow), -1, 1);
                     float yr = camYaw * Mathf.Deg2Rad;
                     float dirX = Mathf.Cos(yr) * ax + Mathf.Sin(yr) * az, dirZ = -Mathf.Sin(yr) * ax + Mathf.Cos(yr) * az;
@@ -250,7 +283,7 @@ namespace PartyTrio.FinalCall
                 int n = Mathf.CeilToInt(kv.Key.Queue);
                 for (int j = 0; j < kv.Value.Count; j++) kv.Value[j].SetActive(j < n);
             }
-            for (int i = 0; i < people.Count; i++)
+            for (int i = 1; i < people.Count; i++)
             {
                 var t = sim.P[i];
                 people[i].gameObject.SetActive(!t.Boarded);
@@ -269,8 +302,10 @@ namespace PartyTrio.FinalCall
                 float pulse = 1 + Mathf.Sin(sim.T * 6) * 0.12f;
                 ring.transform.position = new Vector3(target.X, 0.05f, target.Z);
                 ring.transform.localScale = new Vector3(3.4f * pulse, 0.025f, 3.4f * pulse);
+                beacon.SetActive(true);
+                beacon.transform.position = new Vector3(target.X, 10f, target.Z + 1.2f);
             }
-            else ring.SetActive(false);
+            else { ring.SetActive(false); beacon.SetActive(false); }
             int used = 0;
             float carry = 1.2f - Mathf.Repeat(sim.T * 3f, 1.5f);
             for (int k = 0; k + 1 < pts.Count && used < dots.Count; k++)
@@ -286,12 +321,42 @@ namespace PartyTrio.FinalCall
             }
             for (; used < dots.Count; used++) dots[used].SetActive(false);
 
-            Quaternion yaw = Quaternion.Euler(0, camYaw, 0);
-            Vector3 focus = new Vector3(me.X, 1, me.Z);
-            Vector3 want = focus + yaw * new Vector3(0, 17, -12.5f);
-            camPos = Vector3.Lerp(camPos, want, 1 - Mathf.Exp(-Time.deltaTime * 8));
-            Cam.transform.position = camPos;
-            Cam.transform.rotation = Quaternion.LookRotation(focus - camPos);
+            // first person: the camera is my eyes; a small bob stands in for a walk animation
+            float step = me.Moving && phase == Phase.Play ? Mathf.Abs(Mathf.Sin(sim.T * 9f)) * 0.07f : 0;
+            Cam.transform.position = new Vector3(me.X, EyeHeight + step, me.Z);
+            Cam.transform.rotation = Quaternion.Euler(camPitch, camYaw, 0);
+        }
+
+        /// <summary>North-up map of the whole airport; first person hides the layout the old top view showed.</summary>
+        void DrawMap(Traveller me)
+        {
+            var port = sim.Port;
+            int x0 = int.MaxValue, x1 = int.MinValue, z0 = int.MaxValue, z1 = int.MinValue;
+            foreach (var c in port.Chunks)
+            {
+                x0 = Mathf.Min(x0, c.X); x1 = Mathf.Max(x1, c.X + c.W); z0 = Mathf.Min(z0, c.Z); z1 = Mathf.Max(z1, c.Z + c.D);
+            }
+            float px = Mathf.Min(14f, 220f / Mathf.Max(1, x1 - x0), 220f / Mathf.Max(1, z1 - z0));
+            float mw = (x1 - x0) * px, mh = (z1 - z0) * px;
+            float ox = Hud.W - mw - 22, oy = Hud.H - mh - 22;
+            Hud.Rect(ox - 8, oy - 8, mw + 16, mh + 16, Hud.Panel);
+            foreach (var c in port.Chunks)
+            {
+                Color col = c.T.Zone == Zone.Land ? Prim.Hex("#3a4470") : c.T.Zone == Zone.Security ? Prim.Hex("#7a4a78") : c.T.Zone == Zone.Air ? Prim.Hex("#2f5a80") : Prim.Hex("#2f6a66");
+                Hud.Rect(ox + (c.X - x0) * px + 1, oy + (z1 - c.Z - c.D) * px + 1, c.W * px - 2, c.D * px - 2, col);
+            }
+            float cell = port.Cell;
+            if (target != null) Hud.Rect(ox + (target.X / cell - x0) * px - 4, oy + (z1 - target.Z / cell) * px - 4, 8, 8, Color.white);
+            for (int i = sim.P.Count - 1; i >= 0; i--)
+            {
+                var t = sim.P[i];
+                if (t.Boarded) continue;
+                float sx = ox + (t.X / cell - x0) * px, sy = oy + (z1 - t.Z / cell) * px;
+                Hud.Rect(sx - 3, sy - 3, 6, 6, Prim.Hex(PersonHex[i]));
+                if (i != 0) continue;
+                float yr = camYaw * Mathf.Deg2Rad;   // short tick shows which way I am looking
+                for (int k = 1; k <= 3; k++) Hud.Rect(sx + Mathf.Sin(yr) * k * 4 - 1.5f, sy - Mathf.Cos(yr) * k * 4 - 1.5f, 3, 3, Prim.Hex(PersonHex[0]));
+            }
         }
 
         public override void DrawHud()
@@ -304,7 +369,7 @@ namespace PartyTrio.FinalCall
             {
                 if (s.Kind == "closed") { continue; }
                 float dist = Mathf.Sqrt((s.X - me.X) * (s.X - me.X) + (s.Z - me.Z) * (s.Z - me.Z));
-                if (dist > 34 && s != target) continue;
+                if (dist > 22 && s != target) continue;
                 var m = me.Todo.Find(x => !x.Done && x.Kind == s.Kind);
                 bool mineGate = s.Gate == sim.Gate;
                 Color c = s.Gate >= 0 ? (mineGate ? Hud.Good : Hud.Dim) : m != null ? NeedColor(m.Need) : Hud.Dim;
@@ -313,16 +378,20 @@ namespace PartyTrio.FinalCall
                 if (m != null && m.Mini == MiniKind.Wait && m.Prog > 0)
                     Hud.WorldLabel(Cam, new Vector3(s.X, 1.2f, s.Z), m.Label + " " + Mathf.CeilToInt(m.Dur - m.Prog) + "초", 16, Hud.Good, true);
             }
-            for (int i = 0; i < sim.P.Count; i++)
+            for (int i = 1; i < sim.P.Count; i++)
             {
                 var t = sim.P[i];
                 if (t.Boarded) continue;
                 Vector3 head = new Vector3(t.X, 2.5f, t.Z);
-                string tag = i == 0 ? "나" : "일행" + (sim.P.Count > 2 ? " " + i : "");
+                string tag = "일행" + (sim.P.Count > 2 ? " " + i : "");
                 if (t.WorkLabel != null) tag += " · " + t.WorkLabel;
                 Hud.WorldLabel(Cam, head, tag, 13, Color.white);
                 if (t.Say != null) Hud.WorldLabel(Cam, head + Vector3.up * 1.1f, t.Say, 15, Color.white, true);
             }
+
+            if (me.Say != null && !me.Boarded) Hud.Text(me.Say, 0, Hud.H - 140, w, 30, 17, Color.white, TextAnchor.MiddleCenter, true);
+            if (phase == Phase.Play && sim.Mini == null) Hud.Rect(w / 2 - 2, Hud.H / 2 - 2, 4, 4, new Color(1, 1, 1, 0.8f));
+            DrawMap(me);
 
             // boarding pass
             float bx = 10, by = 86, bw = 236;
@@ -360,7 +429,7 @@ namespace PartyTrio.FinalCall
             Hud.Rect(10, 10, w - 20, 62, Hud.Panel);
             Hud.Text("지금 할 일", 28, 14, 200, 20, 13, Hud.Dim);
             Hud.Text(hint, 28, 32, w - 320, 36, 21, Hud.Ink, TextAnchor.MiddleLeft, true);
-            Hud.Text("공항 번호 " + sim.Port.Seed + "  ·  Q/E 시점  ·  P 일시정지  ·  R 다시", w - 420, 14, 400, 20, 12, Hud.Dim, TextAnchor.MiddleRight);
+            Hud.Text("공항 번호 " + sim.Port.Seed + "  ·  마우스 시점  ·  P 일시정지  ·  R 다시", w - 420, 14, 400, 20, 12, Hud.Dim, TextAnchor.MiddleRight);
             if (sim.ToastT > 0)
             {
                 Hud.Rect(w / 2 - 300, Hud.H - 90, 600, 36, new Color(0.84f, 0.15f, 0.25f, 0.95f));
@@ -458,8 +527,8 @@ namespace PartyTrio.FinalCall
             Hud.Text("인원 (나 + 컴퓨터 일행)", x + 420, y + 180, 300, 24, 15, Hud.Dim);
             for (int n = 2; n <= 4; n++)
                 if (Hud.Toggle(x + 420 + (n - 2) * 100, y + 210, 90, 40, n + "명", travellers == n)) travellers = n;
-            Hud.Text("WASD 또는 방향키로 이동, Shift 달리기, Q/E 시점 돌리기\nSpace 일하기. 창이 뜨면 그 안의 안내대로 누르고, X로 나옵니다\n바닥의 흰 점선이 다음 장소를 가리킵니다",
-                x + 40, y + 290, 680, 100, 17, Hud.Ink);
+            Hud.Text("1인칭 시점입니다. 마우스로 둘러보고 WASD로 걷습니다 (Shift 달리기)\n마우스 없이도 됩니다: 방향키 위/아래로 걷고 좌/우 또는 Q/E로 돕니다\nSpace 일하기. 창이 뜨면 그 안의 안내대로 누르고, X로 나옵니다\n바닥의 흰 점선과 하얀 빛기둥이 다음 장소, 오른쪽 아래 지도가 전체 공항입니다",
+                x + 40, y + 280, 680, 130, 16, Hud.Ink);
             if (Hud.Button(x + 230, y + 460, 300, 60, "입장 (Enter)", 24)) Begin();
         }
     }

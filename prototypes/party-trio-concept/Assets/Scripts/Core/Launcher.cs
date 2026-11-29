@@ -122,7 +122,7 @@ namespace PartyTrio.Core
             };
             string[] ctrl =
             {
-                "WASD 이동 · Shift 달리기 · Q/E 시점 돌리기 · Space 일하기",
+                "1인칭 · 마우스 시점 · WASD 걷기 · Shift 달리기 · Space 일하기",
                 "← → 핸들 · Space 페달 박자 · ↑ ↓ 기어 · 1~3 자리 바꾸기",
                 "WASD 이동 · Space 위로 · Q 아래로 · 2인용은 IJKL, O, U",
             };

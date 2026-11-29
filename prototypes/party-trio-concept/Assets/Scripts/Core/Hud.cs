@@ -5,18 +5,20 @@ using UnityEngine;
 namespace PartyTrio.Core
 {
     /// <summary>
-    /// Immediate-mode HUD helpers on a virtual 720-pixel-high canvas.
+    /// Immediate-mode HUD helpers on a virtual canvas that is at least 1280 wide and 720 high.
     /// IMGUI is used on purpose: it needs no canvas, prefab, sprite or font asset.
     /// </summary>
     public static class Hud
     {
-        /// <summary>Virtual canvas height. Width follows the window's aspect ratio.</summary>
-        public const float H = 720f;
+        const float BaseW = 1280f, BaseH = 720f;
 
-        /// <summary>Virtual canvas width for the current window.</summary>
+        /// <summary>Virtual canvas height: 720 on 16:9 and wider windows, taller on narrower ones.</summary>
+        public static float H { get { return Screen.height / Scale; } }
+
+        /// <summary>Virtual canvas width: never below 1280, so the layouts made for 16:9 do not overlap in a narrow window.</summary>
         public static float W { get { return Screen.width / Scale; } }
 
-        static float Scale { get { return Mathf.Max(0.01f, Screen.height / H); } }
+        static float Scale { get { return Mathf.Max(0.01f, Mathf.Min(Screen.height / BaseH, Screen.width / BaseW)); } }
 
         static Font font;
         static GUIStyle label;

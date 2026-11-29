@@ -282,7 +282,13 @@ namespace PartyTrio.FinalCall
             foreach (var kv in queueGo)
             {
                 int n = Mathf.CeilToInt(kv.Key.Queue);
-                for (int j = 0; j < kv.Value.Count; j++) kv.Value[j].SetActive(j < n);
+                for (int j = 0; j < kv.Value.Count; j++)
+                {
+                    // someone in the line standing on the camera would fill the whole first-person view
+                    Vector3 q = kv.Value[j].transform.position;
+                    float qd = (q.x - sim.P[0].X) * (q.x - sim.P[0].X) + (q.z - sim.P[0].Z) * (q.z - sim.P[0].Z);
+                    kv.Value[j].SetActive(j < n && qd > 1.2f * 1.2f);
+                }
             }
             for (int i = 1; i < people.Count; i++)
             {

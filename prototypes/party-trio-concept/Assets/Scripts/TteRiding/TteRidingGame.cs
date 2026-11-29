@@ -36,6 +36,8 @@ namespace PartyTrio.TteRiding
         float acc, wheelSpin, shake;
         float[] heights;
         Transform bike, trail;
+        bool wheelModel;
+        static readonly string[] CarHex = { "#e9e2d0", "#ffc145", "#78c8ff", "#ff8fa3", "#7dff9b" };
         readonly List<Transform> cranks = new List<Transform>();
         readonly List<Transform> wheels = new List<Transform>();
         readonly List<GameObject> marks = new List<GameObject>();
@@ -124,11 +126,27 @@ namespace PartyTrio.TteRiding
                         float h = 7 + (float)rng.NextDouble() * 20, w = 6 + (float)rng.NextDouble() * 5;
                         float d = side * (hw + 150 + (float)rng.NextDouble() * 110);
                         Vector3 p = Pos(s, d);
+                        var bm = Models.Spawn(root, idx % 2 == 0 ? "building_a" : "building_b", new Vector3(p.x, p.y - 4, p.z), Color.white, side > 0 ? 0f : 180f);
+                        if (bm != null) { bm.transform.localScale = new Vector3(w, h + 4, 9); continue; }
                         Prim.Box(root, "bldg", new Vector3(p.x, p.y + h / 2 - 2, p.z), new Vector3(w, h + 4, 9), Prim.Hex("#121627"));
                         Color wc = rng.NextDouble() > 0.5 ? Prim.Hex("#ffcd78") : Prim.Hex("#78c8ff");
                         Prim.Box(root, "lit", new Vector3(p.x - side * (w / 2 + 0.03f), p.y + h * (0.3f + 0.5f * (float)rng.NextDouble()), p.z), new Vector3(0.06f, 1.4f, 5.5f), wc, 1f);
                     }
             }
+            // street lamps and trees along both kerbs (skipped when the models are missing)
+            idx = 0;
+            for (float s = 0; s < cfg.Length + 100; s += 12, idx++)
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Quaternion along = Quaternion.LookRotation(Pos(s + 6, 0) - Pos(s - 6, 0));
+                    if (idx % 4 == (side > 0 ? 0 : 2))
+                    {
+                        var lamp = Models.Spawn(root, "lamp", Pos(s, side * (hw + 25)), Color.white);
+                        if (lamp != null) lamp.transform.rotation = along * Quaternion.Euler(0, side > 0 ? 180 : 0, 0);
+                    }
+                    else if (idx % 4 == (side > 0 ? 2 : 0))
+                        Models.Spawn(root, "tree", Pos(s, side * (hw + 60)), Color.white, idx * 47f);
+                }
             // finish line
             for (int i = 0; i < 10; i++)
                 Prim.Box(root, "finish", Pos(cfg.Length, (i - 4.5f) * hw * 0.2f) + Vector3.up * 0.04f, new Vector3(hw * 0.2f * Side, 0.05f, 1.2f), i % 2 == 0 ? Color.white : Prim.Hex("#222222"), i % 2 == 0 ? 0.8f : 0f);
@@ -141,39 +159,49 @@ namespace PartyTrio.TteRiding
             {
                 var t = new GameObject("car").transform;
                 t.SetParent(root, false);
+                carT.Add(t);
+                if (Models.Spawn(t, "car", Vector3.zero, Prim.Hex(CarHex[carT.Count % CarHex.Length])) != null) continue;
                 Prim.Box(t, "body", new Vector3(0, 0.6f, 0), new Vector3(1.9f, 0.9f, 4.2f), Prim.Hex("#e9e2d0"));
                 Prim.Box(t, "cabin", new Vector3(0, 1.3f, 0.2f), new Vector3(1.6f, 0.7f, 2.0f), Prim.Hex("#2a3350"));
                 Prim.Box(t, "tailL", new Vector3(-0.6f, 0.7f, -2.11f), new Vector3(0.45f, 0.2f, 0.05f), Prim.Hex("#ff5d73"), 2.5f);
                 Prim.Box(t, "tailR", new Vector3(0.6f, 0.7f, -2.11f), new Vector3(0.45f, 0.2f, 0.05f), Prim.Hex("#ff5d73"), 2.5f);
-                carT.Add(t);
             }
 
             bike = new GameObject("bike").transform;
             bike.SetParent(root, false);
-            Prim.Box(bike, "frame", new Vector3(0, 0.75f, 0), new Vector3(0.12f, 0.12f, 4.3f), Prim.Hex("#cfd3e6"));
+            // modelled bike, wheels and riders when the models are there; the old primitive bike otherwise
+            bool bikeModel = Models.Spawn(bike, "bike3", Vector3.zero, Color.white) != null;
+            wheelModel = Models.Has("wheel");
+            if (!bikeModel) Prim.Box(bike, "frame", new Vector3(0, 0.75f, 0), new Vector3(0.12f, 0.12f, 4.3f), Prim.Hex("#cfd3e6"));
             for (int i = 0; i < 2; i++)
             {
-                var wh = Prim.Cyl(bike, "wheel", new Vector3(0, 0.38f, i == 0 ? 2.2f : -2.2f), 0.76f, 0.08f, Prim.Hex("#55597a")).transform;
+                Vector3 wp = new Vector3(0, 0.38f, i == 0 ? 2.2f : -2.2f);
+                if (wheelModel) { wheels.Add(Models.Spawn(bike, "wheel", wp, Color.white).transform); continue; }
+                var wh = Prim.Cyl(bike, "wheel", wp, 0.76f, 0.08f, Prim.Hex("#55597a")).transform;
                 wh.localRotation = Quaternion.Euler(0, 0, 90);
                 Prim.Box(wh, "spoke", Vector3.zero, new Vector3(0.9f, 1.1f, 0.08f), Prim.Hex("#cfd3e6"));
                 wheels.Add(wh);
             }
-            Prim.Box(bike, "bar", new Vector3(0, 1.25f, 1.75f), new Vector3(0.9f, 0.08f, 0.08f), Prim.Hex("#cfd3e6"));
+            if (!bikeModel) Prim.Box(bike, "bar", new Vector3(0, 1.25f, 1.75f), new Vector3(0.9f, 0.08f, 0.08f), Prim.Hex("#cfd3e6"));
             for (int i = 0; i < 3; i++)
             {
                 float z = 1.15f - i * 1.15f;
                 Color c = Prim.Hex(RoleHex[i]);
-                var body = Prim.Capsule(bike, "rider" + i, new Vector3(0, 1.5f, z), 0.5f, 1.0f, c, 0.35f).transform;
-                body.localRotation = Quaternion.Euler(18, 0, 0);
-                Prim.Ball(bike, "head", new Vector3(0, 2.15f, z + 0.2f), 0.38f, Prim.Hex("#f1d2b6"));
+                bool riderModel = bikeModel && Models.Spawn(bike, "rider", new Vector3(0, 1.03f, z - 0.1f), c, 0f, 0.3f) != null;
+                if (!riderModel)
+                {
+                    var body = Prim.Capsule(bike, "rider" + i, new Vector3(0, 1.5f, z), 0.5f, 1.0f, c, 0.35f).transform;
+                    body.localRotation = Quaternion.Euler(18, 0, 0);
+                    Prim.Ball(bike, "head", new Vector3(0, 2.15f, z + 0.2f), 0.38f, Prim.Hex("#f1d2b6"));
+                }
                 var cr = new GameObject("crank").transform;
                 cr.SetParent(bike, false);
-                cr.localPosition = new Vector3(0, 0.6f, z);
+                cr.localPosition = bikeModel ? new Vector3(0, 0.55f, z + 0.25f) : new Vector3(0, 0.6f, z);
                 Prim.Box(cr, "arm", Vector3.zero, new Vector3(0.5f, 0.06f, 0.36f), Prim.Hex("#9aa0b8"));
                 Prim.Box(cr, "pedalL", new Vector3(-0.3f, 0, 0.18f), new Vector3(0.22f, 0.05f, 0.14f), c, 0.6f);
                 Prim.Box(cr, "pedalR", new Vector3(0.3f, 0, -0.18f), new Vector3(0.22f, 0.05f, 0.14f), c, 0.6f);
                 cranks.Add(cr);
-                marks.Add(Prim.Ball(bike, "me", new Vector3(0, 2.75f, z + 0.2f), 0.22f, Color.white, 2.5f));
+                marks.Add(Prim.Ball(bike, "me", new Vector3(0, riderModel ? 2.4f : 2.75f, z + 0.2f), 0.22f, Color.white, 2.5f));
             }
             trail = Prim.Box(bike, "trail", new Vector3(0, 0.6f, -5.5f), new Vector3(0.25f, 0.25f, 6f), Prim.Hex("#7df9ff"), 3f).transform;
         }
@@ -236,7 +264,7 @@ namespace PartyTrio.TteRiding
             bike.rotation = Quaternion.LookRotation(fwd) * Quaternion.Euler(0, 0, roll);
             float dt = paused || phase != Phase.Play ? 0 : Time.deltaTime;
             wheelSpin += sim.Speed * Fwd / 0.38f * Mathf.Rad2Deg * dt;
-            foreach (var w in wheels) w.localRotation = Quaternion.Euler(wheelSpin, 0, 90);
+            foreach (var w in wheels) w.localRotation = Quaternion.Euler(wheelSpin, 0, wheelModel ? 0 : 90);
             // cranks turn with the pedal beat, and stop when the chain is off
             float crank = sim.ChainOn ? sim.BeatT / sim.BeatPeriod() * 360f : 0;
             foreach (var c in cranks) c.localRotation = Quaternion.Euler(crank, 0, 0);

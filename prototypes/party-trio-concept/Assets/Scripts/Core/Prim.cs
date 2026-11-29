@@ -6,7 +6,8 @@ using UnityEngine;
 namespace PartyTrio.Core
 {
     /// <summary>
-    /// Builds everything on screen from Unity's built-in primitives. No imported assets.
+    /// Builds shapes from Unity's built-in primitives: floors, walls, roads, lights, and the
+    /// fallback for any model that is missing (see Models).
     /// Colliders are stripped because every game runs its own small simulation.
     /// </summary>
     public static class Prim
@@ -100,6 +101,11 @@ namespace PartyTrio.Core
         {
             var root = new GameObject(name).transform;
             root.SetParent(parent, false);
+            if (Models.Spawn(root, "person", Vector3.zero, c, 0f, 0.15f) != null)
+            {
+                if (luggage) Models.Spawn(root, "suitcase", new Vector3(0.45f, 0, -0.15f), Color.Lerp(c, Hex("#8a6b3d"), 0.6f));
+                return root;
+            }
             Capsule(root, "body", new Vector3(0, 0.75f, 0), 0.6f, 1.5f, c, 0.25f);
             Ball(root, "head", new Vector3(0, 1.72f, 0), 0.42f, Hex("#f1d2b6"));
             if (luggage) Box(root, "bag", new Vector3(0.45f, 0.4f, -0.2f), new Vector3(0.35f, 0.7f, 0.5f), Hex("#8a6b3d"));

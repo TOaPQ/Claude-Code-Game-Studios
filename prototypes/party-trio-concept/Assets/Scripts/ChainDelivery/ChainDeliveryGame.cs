@@ -133,8 +133,13 @@ namespace PartyTrio.ChainDelivery
             cargoT = new GameObject("cargo").transform;
             cargoT.SetParent(root, false);
             float cs = cfg.CargoR * 1.7f;
-            cargoBox = Prim.Box(cargoT, "crate", Vector3.zero, Vector3.one * cs, Prim.Hex("#c79a55"));
-            Prim.Box(cargoT, "band", Vector3.zero, new Vector3(cs * 1.04f, cs * 0.18f, cs * 1.04f), Prim.Hex("#6e4f22"));
+            cargoBox = Models.Spawn(cargoT, "crate", Vector3.zero, Prim.Hex("#c79a55"));
+            if (cargoBox != null) cargoBox.transform.localScale = Vector3.one * cs;
+            else
+            {
+                cargoBox = Prim.Box(cargoT, "crate", Vector3.zero, Vector3.one * cs, Prim.Hex("#c79a55"));
+                Prim.Box(cargoT, "band", Vector3.zero, new Vector3(cs * 1.04f, cs * 0.18f, cs * 1.04f), Prim.Hex("#6e4f22"));
+            }
 
             for (int i = 0; i < sim.Drones.Count; i++)
             {
@@ -142,14 +147,21 @@ namespace PartyTrio.ChainDelivery
                 t.SetParent(root, false);
                 t.localScale = Vector3.one * 1.7f;   // drawn larger than the sim body: from the side camera the true size was too small to follow
                 Color c = Prim.Hex(DroneHex[i]);
-                droneBody.Add(Prim.Box(t, "body", Vector3.zero, new Vector3(1.3f, 0.5f, 1.3f), c, 1.2f));
-                Prim.Box(t, "armA", Vector3.zero, new Vector3(2.6f, 0.12f, 0.18f), Prim.Hex("#c9cee6")).transform.localRotation = Quaternion.Euler(0, 45, 0);
-                Prim.Box(t, "armB", Vector3.zero, new Vector3(2.6f, 0.12f, 0.18f), Prim.Hex("#c9cee6")).transform.localRotation = Quaternion.Euler(0, -45, 0);
+                var model = Models.Spawn(t, "drone", Vector3.zero, c, 0f, 0.6f);
+                if (model != null) droneBody.Add(model);
+                else
+                {
+                    droneBody.Add(Prim.Box(t, "body", Vector3.zero, new Vector3(1.3f, 0.5f, 1.3f), c, 1.2f));
+                    Prim.Box(t, "armA", Vector3.zero, new Vector3(2.6f, 0.12f, 0.18f), Prim.Hex("#c9cee6")).transform.localRotation = Quaternion.Euler(0, 45, 0);
+                    Prim.Box(t, "armB", Vector3.zero, new Vector3(2.6f, 0.12f, 0.18f), Prim.Hex("#c9cee6")).transform.localRotation = Quaternion.Euler(0, -45, 0);
+                }
                 var rs = new Transform[4];
                 for (int k = 0; k < 4; k++)
                 {
                     float a = (45 + k * 90) * Mathf.Deg2Rad;
-                    rs[k] = Prim.Box(t, "rotor", new Vector3(Mathf.Cos(a) * 1.25f, 0.2f, Mathf.Sin(a) * 1.25f), new Vector3(1.1f, 0.04f, 0.14f), Color.white, 0.6f).transform;
+                    Vector3 rp = new Vector3(Mathf.Cos(a) * 1.25f, 0.2f, Mathf.Sin(a) * 1.25f);
+                    var rotor = Models.Spawn(t, "rotor", rp, Color.white);
+                    rs[k] = (rotor != null ? rotor : Prim.Box(t, "rotor", rp, new Vector3(1.1f, 0.04f, 0.14f), Color.white, 0.6f)).transform;
                 }
                 droneT.Add(t); rotorT.Add(rs);
                 chainGo.Add(Prim.Box(root, "chain" + i, Vector3.zero, Vector3.one, Hud.Good, 1f));
@@ -240,7 +252,7 @@ namespace PartyTrio.ChainDelivery
             Vector3 cp = U(sim.Cargo.P);
             cargoT.position = cp;
             bool flash = sim.Cargo.Imm > 0 && Mathf.Sin(t * 30) > 0;
-            Prim.Paint(cargoBox, flash ? Prim.Hex("#ff8fa3") : Prim.Hex("#c79a55"), flash ? 1.5f : 0f);
+            Models.Tint(cargoBox, flash ? Prim.Hex("#ff8fa3") : Prim.Hex("#c79a55"), flash ? 1.5f : 0f);
             float sum = 0;
             for (int i = 0; i < sim.Drones.Count; i++)
             {
@@ -251,7 +263,7 @@ namespace PartyTrio.ChainDelivery
                 droneT[i].rotation = dead
                     ? Quaternion.Euler(Mathf.Sin(t * 5 + i) * 40, 0, Mathf.Cos(t * 4 + i) * 40)
                     : Quaternion.Euler(Mathf.Clamp(v.z * 1.5f, -25, 25), 0, Mathf.Clamp(-v.x * 1.5f, -25, 25));
-                Prim.Paint(droneBody[i], dead ? Prim.Hex("#555b78") : Prim.Hex(DroneHex[i]), dead ? 0f : 1.2f);
+                Models.Tint(droneBody[i], dead ? Prim.Hex("#555b78") : Prim.Hex(DroneHex[i]), dead ? 0f : 0.6f);
                 foreach (var r in rotorT[i]) r.localRotation = Quaternion.Euler(0, dead ? 0 : t * 2400f, 0);
                 float dist = (p - cp).magnitude, ten = Mathf.Clamp01((dist / cfg.Link - 0.8f) / 0.2f);
                 Prim.Stretch(chainGo[i].transform, p, cp, 0.16f);

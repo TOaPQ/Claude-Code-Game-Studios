@@ -23,7 +23,7 @@ namespace PartyTrio.FinalCall
         Phase phase = Phase.Setup;
         string seedText = "";
         int travellers = 2;
-        bool paused;
+        bool paused, passOpen;
         FinalCallSim sim;
         const float EyeHeight = 1.65f, MouseDeg = 2.4f;
         float acc, camYaw, camPitch;
@@ -226,6 +226,7 @@ namespace PartyTrio.FinalCall
             {
                 if (sim.Mini == null && Keys.Down(KeyCode.R)) { Begin(); return; }
                 if (Keys.Down(KeyCode.P)) paused = !paused;
+                if (Keys.Down(KeyCode.Tab)) passOpen = !passOpen;
                 if (!paused)
                 {
                     if (sim.Mini != null)
@@ -286,7 +287,9 @@ namespace PartyTrio.FinalCall
             for (int i = 1; i < people.Count; i++)
             {
                 var t = sim.P[i];
-                people[i].gameObject.SetActive(!t.Boarded);
+                // a companion standing right on top of me would fill the whole first-person view
+                float near = (t.X - sim.P[0].X) * (t.X - sim.P[0].X) + (t.Z - sim.P[0].Z) * (t.Z - sim.P[0].Z);
+                people[i].gameObject.SetActive(!t.Boarded && near > 1.4f * 1.4f);
                 float bob = t.Moving ? Mathf.Abs(Mathf.Sin(sim.T * 11f + i)) * 0.14f : 0;
                 people[i].position = new Vector3(t.X, bob, t.Z);
                 people[i].rotation = Quaternion.Euler(t.Moving ? 8 : 0, t.Face * Mathf.Rad2Deg, 0);
@@ -396,7 +399,8 @@ namespace PartyTrio.FinalCall
             // boarding pass
             float bx = 10, by = 86, bw = 236;
             Color paper = Prim.Hex("#f3efe4"), ink = Prim.Hex("#151a2e"), grey = Prim.Hex("#6b6f80");
-            float bh = 150 + me.Todo.Count * 46 + 60;
+            // folded by default: the full list covers a third of the first-person view (Tab opens it)
+            float bh = passOpen ? 150 + me.Todo.Count * 46 + 60 : 214;
             Hud.Rect(bx, by, bw, bh, paper);
             Hud.Rect(bx, by, bw, 46, Prim.Hex("#1d2a55"));
             Hud.Text("탑승권", bx + 14, by + 6, 120, 34, 22, Color.white, TextAnchor.MiddleLeft, true);
@@ -407,7 +411,12 @@ namespace PartyTrio.FinalCall
             Hud.Text("탑승구", bx + bw - 94, by + 52, 80, 18, 12, grey, TextAnchor.MiddleRight);
             Hud.Text("A" + (sim.Gate + 1), bx + bw - 94, by + 66, 80, 44, 34, sim.GateChanged && sim.BannerT > 0 ? Prim.Hex("#d6263f") : ink, TextAnchor.MiddleRight, true);
             float y = by + 124;
-            foreach (var m in me.Todo)
+            if (!passOpen)
+            {
+                Hud.Text("남은 일 " + me.Todo.FindAll(x => !x.Done).Count + "개  ·  Tab 펼치기", bx + 14, y - 4, bw - 28, 24, 15, ink, TextAnchor.MiddleLeft, true);
+                y += 30;
+            }
+            else foreach (var m in me.Todo)
             {
                 Hud.Rect(bx + 12, y, 18, 18, m.Done ? Prim.Hex("#2f9e5b") : Prim.Hex("#9a9482"));
                 if (!m.Done) Hud.Rect(bx + 14, y + 2, 14, 14, Color.white);
@@ -527,7 +536,7 @@ namespace PartyTrio.FinalCall
             Hud.Text("인원 (나 + 컴퓨터 일행)", x + 420, y + 180, 300, 24, 15, Hud.Dim);
             for (int n = 2; n <= 4; n++)
                 if (Hud.Toggle(x + 420 + (n - 2) * 100, y + 210, 90, 40, n + "명", travellers == n)) travellers = n;
-            Hud.Text("1인칭 시점입니다. 마우스로 둘러보고 WASD로 걷습니다 (Shift 달리기)\n마우스 없이도 됩니다: 방향키 위/아래로 걷고 좌/우 또는 Q/E로 돕니다\nSpace 일하기. 창이 뜨면 그 안의 안내대로 누르고, X로 나옵니다\n바닥의 흰 점선과 하얀 빛기둥이 다음 장소, 오른쪽 아래 지도가 전체 공항입니다",
+            Hud.Text("1인칭 시점입니다. 마우스로 둘러보고 WASD로 걷습니다 (Shift 달리기)\n마우스 없이도 됩니다: 방향키 위/아래로 걷고 좌/우 또는 Q/E로 돕니다\nSpace 일하기, Tab 탑승권 펼치기. 창이 뜨면 안내대로 누르고 X로 나옵니다\n바닥의 흰 점선과 하얀 빛기둥이 다음 장소, 오른쪽 아래 지도가 전체 공항입니다",
                 x + 40, y + 280, 680, 130, 16, Hud.Ink);
             if (Hud.Button(x + 230, y + 460, 300, 60, "입장 (Enter)", 24)) Begin();
         }

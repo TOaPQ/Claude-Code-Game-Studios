@@ -140,6 +140,7 @@ namespace PartyTrio.ChainDelivery
             {
                 var t = new GameObject("drone" + i).transform;
                 t.SetParent(root, false);
+                t.localScale = Vector3.one * 1.7f;   // drawn larger than the sim body: from the side camera the true size was too small to follow
                 Color c = Prim.Hex(DroneHex[i]);
                 droneBody.Add(Prim.Box(t, "body", Vector3.zero, new Vector3(1.3f, 0.5f, 1.3f), c, 1.2f));
                 Prim.Box(t, "armA", Vector3.zero, new Vector3(2.6f, 0.12f, 0.18f), Prim.Hex("#c9cee6")).transform.localRotation = Quaternion.Euler(0, 45, 0);

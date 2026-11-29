@@ -992,7 +992,7 @@ namespace CoinPusher
                 Color c = f.c; c.a = Mathf.Clamp01(1.4f - f.age * 1.3f);
                 Hud.WorldLabel(Cam, f.p, f.t, 16, c);
             }
-            float py = 150;
+            float py = 300; // below the roulette wheel so alerts do not cover it
             for (int i = pops.Count - 1; i >= 0; i--)
             {
                 var p = pops[i];

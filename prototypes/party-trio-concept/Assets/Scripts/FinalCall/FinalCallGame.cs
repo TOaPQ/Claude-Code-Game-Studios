@@ -128,7 +128,26 @@ namespace PartyTrio.FinalCall
             foreach (var s in port.Spots)
             {
                 Vector3 p = new Vector3(s.X, 0, s.Z);
-                if (s.Kind == "checkin")
+                if (s.Kind == "checkin" && Models.Spawn(root, "counter", p, Color.white) != null)
+                {
+                    var staff = Prim.Person(root, "staff", Prim.Hex("#4a5aa0"), false);   // stands behind the desk, facing the passenger
+                    staff.position = p + new Vector3(0.45f, 0, 1.5f);
+                    staff.rotation = Quaternion.Euler(0, 180, 0);
+                }
+                else if (s.Kind == "security" && Models.Spawn(root, "scanner", p, Color.white) != null) { }
+                else if (s.Kind == "gate" && Models.Spawn(root, "gate", p, Color.white) != null)
+                {
+                    gateGo[s] = Prim.Box(root, "gateSign", p + new Vector3(0, 3.35f, 1.2f), new Vector3(2.8f, 0.6f, 0.3f), Hud.Dim);
+                    if (Models.Spawn(root, "bench", p + new Vector3(-2.2f, 0, -1.2f), Color.white) == null)
+                        Prim.Box(root, "bench", p + new Vector3(-2.2f, 0.25f, -1.2f), new Vector3(0.6f, 0.5f, 2.4f), Prim.Hex("#3d4672"));
+                    Models.Spawn(root, "plant", p + new Vector3(-2.2f, 0, 0.5f), Color.white);
+                }
+                else if (s.Kind == "photo" && Models.Spawn(root, "photo", p, Color.white) != null)
+                    Prim.Cyl(root, "photoZone", p + Vector3.up * 0.02f, s.Reach * 2, 0.04f, Prim.Hex("#ffc145"), 0.35f);
+                else if (s.Kind == "closed" && Models.Spawn(root, "shutter", p, Color.white) != null) { }
+                else if (s.Kind != "checkin" && s.Kind != "security" && s.Kind != "gate" && s.Kind != "photo" && s.Kind != "closed"
+                    && Models.Spawn(root, "kiosk", p, KindColor(s.Kind), 0f, 1f) != null) { }
+                else if (s.Kind == "checkin")
                 {
                     Prim.Box(root, "counter", p + new Vector3(0, 0.55f, 0.7f), new Vector3(2.6f, 1.1f, 0.9f), Prim.Hex("#3d4672"));
                     Prim.Box(root, "sign", p + new Vector3(0, 2.3f, 0.9f), new Vector3(2.6f, 0.5f, 0.1f), Prim.Hex("#ff8fa3"), 1.3f);

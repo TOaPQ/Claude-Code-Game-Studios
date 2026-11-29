@@ -17,7 +17,23 @@ namespace PartyTrio.Core
         static readonly HashSet<KeyCode> pending = new HashSet<KeyCode>();
 
         /// <summary>True while either Shift key is down (read from event modifiers).</summary>
-        public static bool Shift { get; private set; }
+        public static bool Shift
+        {
+            get
+            {
+                // Layout and repaint events carry no modifiers, so copying e.shift on every event dropped
+                // Shift again on the next frame and sprinting never started. Ask the legacy Input Manager
+                // first; with only the new Input System active that throws, and key events are used instead.
+                if (legacyOk)
+                {
+                    try { return Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift); }
+                    catch (System.Exception) { legacyOk = false; }
+                }
+                return modShift || held.Contains(KeyCode.LeftShift) || held.Contains(KeyCode.RightShift);
+            }
+        }
+
+        static bool modShift, legacyOk = true;
 
         /// <summary>True while the key is held.</summary>
         public static bool Held(KeyCode k) { return held.Contains(k); }
@@ -32,7 +48,7 @@ namespace PartyTrio.Core
         public static void Feed(Event e)
         {
             if (e == null) return;
-            Shift = e.shift;
+            if (e.isKey || e.isMouse) modShift = e.shift;
             if (e.type == EventType.KeyDown && e.keyCode != KeyCode.None)
             {
                 if (held.Add(e.keyCode)) pending.Add(e.keyCode);
@@ -54,7 +70,7 @@ namespace PartyTrio.Core
         /// <summary>Drops everything, e.g. when the window loses focus.</summary>
         public static void Reset()
         {
-            held.Clear(); pressed.Clear(); pending.Clear(); Shift = false;
+            held.Clear(); pressed.Clear(); pending.Clear(); modShift = false;
         }
     }
 }

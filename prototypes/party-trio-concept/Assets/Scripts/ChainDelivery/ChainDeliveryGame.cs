@@ -294,7 +294,8 @@ namespace PartyTrio.ChainDelivery
             {
                 var d = sim.Drones[i];
                 string tag = d.Dead > 0 ? "꺼짐 " + d.Dead.ToString("0.0") : i == 0 ? "나" : (i == 1 && twoPlayer) ? "2P" : "컴";
-                Hud.WorldLabel(Cam, droneT[i].position + Vector3.up * 1.6f, tag, 14, d.Dead > 0 ? Hud.Bad : Hud.Ink);
+                // each tag sits a little higher than the last, so they stay readable while the drones fly bunched up
+                Hud.WorldLabel(Cam, droneT[i].position + Vector3.up * (1.6f + i * 0.9f), tag, 14, d.Dead > 0 ? Hud.Bad : Hud.Ink);
             }
             foreach (var e in sim.Hazards)
                 if (!e.IsBar && e.Period > 0 && !e.On(sim.T) && Mathf.Abs(e.Center.Y - camH) < 22)

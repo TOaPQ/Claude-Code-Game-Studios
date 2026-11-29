@@ -40,7 +40,12 @@ namespace PartyTrio.Core
             {
                 m.EnableKeyword("_EMISSION");
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-                m.SetColor("_EmissionColor", c * glow);
+                // No HDR or bloom here, so emission above 1 only clips every channel to white
+                // (pink, red and green neon all came out white). Keep the hue: trade lit colour for emission.
+                float k = Mathf.Clamp01(glow);
+                Color lit = c * (1f - 0.85f * k); lit.a = c.a;
+                m.color = lit;
+                m.SetColor("_EmissionColor", c * (0.9f * k));
             }
             cache[key] = m;
             return m;

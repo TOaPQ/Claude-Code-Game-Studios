@@ -338,7 +338,7 @@ namespace PartyTrio.FinalCall
             }
             float px = Mathf.Min(14f, 220f / Mathf.Max(1, x1 - x0), 220f / Mathf.Max(1, z1 - z0));
             float mw = (x1 - x0) * px, mh = (z1 - z0) * px;
-            float ox = Hud.W - mw - 22, oy = Hud.H - mh - 22;
+            float ox = Hud.W - mw - 22, oy = Hud.H - mh - 40;   // stays clear of the launcher's Esc/M line at the bottom
             Hud.Rect(ox - 8, oy - 8, mw + 16, mh + 16, Hud.Panel);
             foreach (var c in port.Chunks)
             {

@@ -373,8 +373,8 @@ namespace PartyTrio.TteRiding
                 float ry = y + 160 + i * 96;
                 if (role == i) Hud.Rect(x + 36, ry - 4, 688, 88, Prim.Hex(RoleHex[i]));
                 Hud.Rect(x + 40, ry, 680, 80, new Color(0.08f, 0.1f, 0.18f));
-                Hud.Text((i + 1) + ". " + RoleName[i], x + 60, ry + 8, 200, 30, 22, Prim.Hex(RoleHex[i]), TextAnchor.MiddleLeft, true);
-                Hud.Text(RoleDesc[i], x + 60, ry + 40, 520, 40, 15, Hud.Ink);
+                Hud.Text((i + 1) + ". " + RoleName[i], x + 60, ry + 4, 200, 30, 22, Prim.Hex(RoleHex[i]), TextAnchor.MiddleLeft, true);
+                Hud.Text(RoleDesc[i], x + 60, ry + 34, 540, 46, 14, Hud.Ink);   // two lines must fit inside the 80-high row
                 if (Hud.Button(x + 610, ry + 20, 96, 40, role == i ? "선택됨" : "고르기", 15)) role = i;
             }
             if (Hud.Button(x + 230, y + 470, 300, 60, "출발 (Enter)", 24)) Begin();

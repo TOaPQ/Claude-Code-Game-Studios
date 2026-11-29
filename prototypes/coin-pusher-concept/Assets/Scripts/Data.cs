@@ -51,15 +51,18 @@ namespace CoinPusher
     {
         // ----- run structure -----
         public const int Rounds = 8;
-        public static readonly double[] Targets = { 5000, 30000, 90000, 170000, 280000, 420000, 600000, 850000 };
+        public static readonly double[] Targets = { 30000, 95000, 230000, 440000, 750000, 1200000, 1800000, 2750000 };
         public const double EndlessX = 3;
         public const int StartCash = 4, ClearCash = 4, OverCashMax = 4;
         public const float OverCashStep = 0.5f;
         public const float PermStep = 0.25f, PermPerRound = 2f;
 
         // ----- coin flow -----
-        public const int BoardFill = 135, RefundEvery = 2, RefundCap = 250, LiveCap = 330, TrayCap = 140;
-        public const float DropCd = 0.15f;
+        public const int BoardFill = 300, RefundEvery = 2, RefundCap = 250, LiveCap = 480, TrayCap = 140;
+        /// <summary>Starting pile: how far each layer reaches from the pusher towards the edge (1 = all the way).</summary>
+        public static readonly float[] FillReach = { 1f, 0.8f, 0.55f, 0.3f };
+        public const int FillShelfLayers = 3, WarmMinSteps = 240, WarmMaxSteps = 1500, WarmFalls = 12;
+        public const float DropCd = 0.15f, MaxFrameTime = 1f / 30f;
 
         // ----- combo, lane, timing, fever -----
         public const float ComboStep = 0.05f, ComboTime = 1.7f, ComboTimeMin = 0.7f, ComboTimeDecay = 0.008f, ComboTimeFever = 1.9f;
@@ -69,7 +72,7 @@ namespace CoinPusher
         public const int HeatNeed = 60;
 
         // ----- wheel and tower -----
-        public const float WheelSpin = 1.25f, WheelHold = 1.6f;
+        public const float WheelSpin = 1.25f, WheelHold = 1.6f, WheelLabelR = 2.5f;
         public const int WheelTurns = 3, WheelAt = 15, TowerAt = 25, TowerMin = 10, TowerCap = 40, TowerEvery = 3;
 
         // ----- shop -----

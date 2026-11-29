@@ -37,6 +37,9 @@ namespace CoinPusher
         public static bool Auto;
         public static int AutoChar;
         public static bool AutoBuy = true;
+        /// <summary>Seconds (real time) the bot waits on the title and shop screens before acting.</summary>
+        public static float AutoMenuDelay;
+        float autoMenuT;
 
         public static Game I { get; private set; }
         public Phase phase = Phase.Title;
@@ -88,6 +91,9 @@ namespace CoinPusher
             I = this;
             Application.targetFrameRate = 60;
             Time.fixedDeltaTime = 1f / 60f;
+            // At most two physics steps per frame at x1 (eight at x4). Without this cap one hitch at x4 asks for
+            // so many catch-up steps that the next frame is slow too, and the game never recovers.
+            Time.maximumDeltaTime = Data.MaxFrameTime;
             Physics.gravity = new Vector3(0, -Data.Gravity, 0);
             Physics.defaultSolverIterations = 10;
             Physics.defaultSolverVelocityIterations = 2;
@@ -105,7 +111,7 @@ namespace CoinPusher
             Cam.backgroundColor = Art.Hex("#0d0812");
             Cam.fieldOfView = 50f; Cam.nearClipPlane = 0.5f; Cam.farClipPlane = 200f;
             camGo.AddComponent<AudioListener>();
-            camPos = new Vector3(0, 15.5f, 25.5f); camLook = new Vector3(0, 0.9f, 7.2f);
+            camPos = new Vector3(0, 17.5f, 29.5f); camLook = new Vector3(0, 2.0f, 7.0f);
             Cam.transform.position = camPos; Cam.transform.LookAt(camLook);
 
             sun = NewLight("Sun", LightType.Directional, Art.Hex("#fff2dd"), 0.95f);
@@ -119,8 +125,8 @@ namespace CoinPusher
             RenderSettings.fog = false;
             Art.SetupReflections();
 
-            coinPm = new PhysicsMaterial("coin") { dynamicFriction = 0.3f, staticFriction = 0.32f, bounciness = 0.06f };
-            feltPm = new PhysicsMaterial("felt") { dynamicFriction = 0.3f, staticFriction = 0.34f, bounciness = 0.02f };
+            coinPm = new PhysicsMaterial("coin") { dynamicFriction = 0.15f, staticFriction = 0.17f, bounciness = 0.06f };
+            feltPm = new PhysicsMaterial("felt") { dynamicFriction = 0.03f, staticFriction = 0.04f, bounciness = 0.02f, frictionCombine = PhysicsMaterialCombine.Minimum };
             slickPm = new PhysicsMaterial("slick") { dynamicFriction = 0.02f, staticFriction = 0.02f, bounciness = 0.05f, frictionCombine = PhysicsMaterialCombine.Minimum };
             shelfPm = new PhysicsMaterial("shelf") { dynamicFriction = 0.5f, staticFriction = 0.55f, bounciness = 0.02f, frictionCombine = PhysicsMaterialCombine.Maximum };
 
@@ -170,7 +176,7 @@ namespace CoinPusher
             Solid("trayR", new Vector3(hw + 0.5f, (tf - 0.6f) / 2f, (ez + tz) / 2f), new Vector3(0.4f, -0.6f - tf, tz - ez + 0.6f), slickPm, v, red);
             Solid("trayBack", new Vector3(0, (tf - 0.6f) / 2f, ez - 0.3f), new Vector3(hw * 2f + 1.6f, -0.6f - tf, 0.5f), slickPm, v, dark);
             Solid("trayLip", new Vector3(0, tf + 0.7f, tz + 0.15f), new Vector3(hw * 2f + 1.6f, 1.4f, 0.3f), slickPm, v, red);
-            Art.Box(machine, "roomFloor", new Vector3(0, -6.2f, 8), new Vector3(90, 0.2f, 90), Art.Mat(Art.Hex("#140c1a"), 0.2f, 0.6f), false);
+            Art.Box(machine, "roomFloor", new Vector3(0, -6.2f, 8), new Vector3(90, 0.2f, 90), Art.Mat(Art.Hex("#140c1a"), 0f, 0.15f), false);
 
             // The moving shelf: coins land on it, the fixed wall scrapes them off its front edge
             // when it pulls back, and its front face shoves the pile on the board.
@@ -284,7 +290,8 @@ namespace CoinPusher
 
         void ClearCoins()
         {
-            foreach (var c in coins) if (c != null) Destroy(c.gameObject);
+            // SetActive first: Destroy waits for the end of the frame, and the warm-up that follows simulates in this one.
+            foreach (var c in coins) if (c != null) { c.gameObject.SetActive(false); Destroy(c.gameObject); }
             coins.Clear(); tray.Clear(); pending.Clear(); specials.Clear();
         }
 
@@ -295,40 +302,68 @@ namespace CoinPusher
             return n;
         }
 
-        void FillBoard()
+        void FillCoin(float x, float y, float z)
         {
-            float z0 = Data.ShelfMin + Data.ShelfStroke + 0.65f;
-            int row = 0;
-            for (float z = Data.EdgeZ - 0.6f; z > z0; z -= 1.02f, row++)
-                for (float x = -Data.HalfW + 0.58f + (row % 2) * 0.5f; x < Data.HalfW - 0.55f; x += 1.04f)
-                    if (rnd.NextDouble() < 0.94) Spawn(rnd.NextDouble() < 0.12 ? "silver" : "copper", new Vector3(x + Rand(-0.02f, 0.02f), 0.12f, z + Rand(-0.02f, 0.02f)), true);
-            for (int i = 0; i < 26; i++)
-                Spawn("copper", new Vector3(Rand(-5.2f, 5.2f), 0.5f + i * 0.02f, Rand(z0 + 0.5f, Data.EdgeZ - 2.5f)), true);
-            for (float z = Data.WallZ + 0.6f; z < Data.ShelfMin - 0.5f; z += 1.03f)
-                for (float x = -Data.HalfW + 0.6f; x < Data.HalfW - 0.55f; x += 1.04f)
-                    Spawn("copper", new Vector3(x, Data.ShelfTop + 0.12f, z), true);
+            var c = Spawn(rnd.NextDouble() < 0.12 ? "silver" : "copper", new Vector3(x + Rand(-0.02f, 0.02f), y, z + Rand(-0.02f, 0.02f)), true);
+            c.transform.rotation = Quaternion.Euler(0, Rand(0, 360), 0);
         }
 
-        /// <summary>Runs the physics by hand for a few seconds so the pile is settled and primed before the player sees it.</summary>
+        /// <summary>
+        /// Lays the pile the way a machine that has been running looks: several coins deep in front of
+        /// the pusher, thinning to one coin at the edge. A single flat layer takes about a minute of
+        /// dropping before anything falls, because the pile has to build this wedge first.
+        /// </summary>
+        void FillBoard()
+        {
+            float z0 = Data.ShelfMin + Data.ShelfStroke + 0.65f, step = Data.CoinThick + 0.02f;
+            for (int layer = 0; layer < Data.FillReach.Length; layer++)
+            {
+                int row = 0;
+                for (float z = z0 + Data.FillReach[layer] * (Data.EdgeZ - 0.6f - z0); z > z0 - 0.01f; z -= 1.02f, row++)
+                    for (float x = -Data.HalfW + 0.58f + ((row + layer) % 2) * 0.5f; x < Data.HalfW - 0.55f; x += 1.04f)
+                        if (rnd.NextDouble() < 0.94) FillCoin(x, 0.1f + layer * step, z);
+            }
+            for (int layer = 0; layer < Data.FillShelfLayers; layer++)
+                for (float z = Data.WallZ + 0.6f; z < Data.ShelfMin - 0.5f; z += 1.03f)
+                    for (float x = -Data.HalfW + 0.6f + (layer % 2) * 0.5f; x < Data.HalfW - 0.55f; x += 1.04f)
+                        FillCoin(x, Data.ShelfTop + 0.1f + layer * step, z);
+        }
+
+        /// <summary>
+        /// Runs the physics by hand, dropping coins like a player would, until coins have started to
+        /// fall off the front edge. The player then starts on a pile that pays out from the first drop.
+        /// </summary>
         void WarmUp()
         {
             warm = true;
             var mode = Physics.simulationMode;
             Physics.simulationMode = SimulationMode.Script;
-            for (int i = 0; i < 420; i++)
+            int fell = 0, steps = 0, every = Mathf.Max(1, Mathf.RoundToInt(Data.DropCd / Time.fixedDeltaTime));
+            float began = Time.realtimeSinceStartup;
+            for (int i = 0; i < Data.WarmMaxSteps && (i < Data.WarmMinSteps || fell < Data.WarmFalls); i++)
             {
-                if (i < 300 && i % 6 == 0) Spawn("copper", new Vector3(Rand(-5.3f, 5.3f), Data.DropY, Data.DropZ), false);
+                steps = i + 1;
+                if (i % every == 0) Spawn("copper", new Vector3(Mathf.Sin(i * 0.013f) * 5.3f, Data.DropY, Data.DropZ), false);
                 MoveShelf(Time.fixedDeltaTime);
                 Physics.Simulate(Time.fixedDeltaTime);
+                if (i % 10 != 0) continue;
+                for (int k = coins.Count - 1; k >= 0; k--)
+                {
+                    Vector3 p = coins[k].rb.position;
+                    if (p.y > -0.45f) continue;
+                    if (p.z > Data.EdgeZ - 0.25f) fell++;
+                    coins[k].gameObject.SetActive(false); Destroy(coins[k].gameObject); coins.RemoveAt(k);
+                }
             }
             Physics.simulationMode = mode;
             for (int i = coins.Count - 1; i >= 0; i--)
             {
                 var c = coins[i];
-                if (c.transform.position.y < -0.4f) { Destroy(c.gameObject); coins.RemoveAt(i); }
+                if (c.rb.position.y < -0.45f) { Destroy(c.gameObject); coins.RemoveAt(i); }
                 else { c.state = 1; c.rain = true; }
             }
             warm = false;
+            Debug.Log("[CP] warm-up " + steps + " steps, " + coins.Count + " coins, " + fell + " fell, " + ((Time.realtimeSinceStartup - began) * 1000f).ToString("0") + " ms");
         }
 
         void MoveShelf(float dt)
@@ -411,8 +446,11 @@ namespace CoinPusher
             if (phase != Phase.Play || paused || cd > 0 || R.hand.Count == 0) return;
             var h = R.hand[0]; R.hand.RemoveAt(0);
             float r = Data.Coins[h.type].r;
-            Spawn(h.type, new Vector3(Mathf.Clamp(aimX, -Data.HalfW + r + 0.05f, Data.HalfW - r - 0.05f), Data.DropY, Data.DropZ), false, h.bag);
-            cd = Data.DropCd; sinceDrop = 0;
+            var at = new Vector3(Mathf.Clamp(aimX, -Data.HalfW + r + 0.05f, Data.HalfW - r - 0.05f), Data.DropY, Data.DropZ);
+            // Holding the button over one spot builds a stack up to the drop height: start above it, never inside it.
+            for (int i = 0; i < 12 && Physics.CheckSphere(at, r * 0.9f); i++) at.y += 0.3f;
+            Spawn(h.type, at, false, h.bag);
+            cd = Mathf.Max(cd, -Time.deltaTime) + Data.DropCd; sinceDrop = 0;
             Sfx.Beep(520, 0.04f, 0.06f);
         }
 
@@ -681,7 +719,7 @@ namespace CoinPusher
                 {
                     PlayInput();
                     if (cd > 0) cd -= Time.deltaTime;
-                    WheelTick(udt);
+                    WheelTick(Mathf.Min(udt, Time.maximumDeltaTime) * speed);
                 }
                 if (slowT > 0) slowT -= udt;
                 Time.timeScale = paused ? 0f : speed * (slowT > 0 ? 0.4f : 1f);
@@ -718,7 +756,8 @@ namespace CoinPusher
             }
             else
             {
-                float ax = (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) ? 1f : 0f) - (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) ? 1f : 0f);
+                // The camera looks down -Z, so world +X is the left of the screen: D / right arrow must lower X.
+                float ax = (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) ? 1f : 0f) - (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) ? 1f : 0f);
                 if (ax != 0) { mouseAim = false; aimX = Mathf.Clamp(aimX + ax * 9f * Time.unscaledDeltaTime, -5.5f, 5.5f); }
                 if (Mathf.Abs(Input.GetAxisRaw("Mouse X")) > 0.01f) mouseAim = true;
                 float vx = Input.mousePosition.x / Mathf.Max(0.01f, Screen.height / Hud.H);
@@ -795,6 +834,10 @@ namespace CoinPusher
 
         void AutoMenus()
         {
+            if (phase != Phase.Title && phase != Phase.Shop) { autoMenuT = 0; return; }
+            autoMenuT += Time.unscaledDeltaTime;
+            if (autoMenuT < AutoMenuDelay) return;
+            autoMenuT = 0;
             if (phase == Phase.Title) StartRun(AutoChar);
             else if (phase == Phase.Shop)
             {
@@ -821,7 +864,7 @@ namespace CoinPusher
             Hud.Begin();
             if (phase == Phase.Title) { DrawTitle(); return; }
             if (R == null) return;
-            DrawPlayHud();
+            if (!(phase == Phase.End && won)) DrawPlayHud(); // after a win the round counter has already moved on
             if (phase == Phase.Shop) DrawShop();
             else if (phase == Phase.End) DrawEnd();
             else if (paused)
@@ -929,9 +972,9 @@ namespace CoinPusher
                 for (int i = 0; i < Data.Wheel.Count; i++)
                 {
                     float a = (i + 0.5f) * seg * Mathf.Deg2Rad;
-                    Vector3 lp = new Vector3(Mathf.Sin(a) * 1.05f, Mathf.Cos(a) * 1.05f, 0.2f);
+                    Vector3 lp = new Vector3(Mathf.Sin(a) * Data.WheelLabelR, Mathf.Cos(a) * Data.WheelLabelR, 0.2f);
                     bool hit = wheelApplied && i == wheelRes;
-                    Hud.WorldLabel(Cam, wheel.TransformPoint(lp), Data.Wheel[i].s, hit ? 16 : 11, hit ? Art.Hex("#ffd23f") : Hud.Ink, hit);
+                    Hud.WorldLabel(Cam, wheel.TransformPoint(lp), Data.Wheel[i].s, hit ? 17 : 12, hit ? Art.Hex("#ffd23f") : Hud.Ink, hit);
                 }
             }
             if (labels)
@@ -970,11 +1013,13 @@ namespace CoinPusher
             if (fit) Hud.Rect(x, y, w, 4, Hud.Good);
             Hud.Text(title, x + 12, y + 8, w - 24, 24, 17, sold ? Hud.Dim : Hud.Ink, TextAnchor.MiddleLeft, true);
             if (tag != null) Hud.Text(tag, x + w - 92, y + 8, 80, 22, 13, Hud.Warn, TextAnchor.MiddleRight);
-            Hud.Text(desc, x + 12, y + 34, w - 24, h - 74, 13, Hud.Dim);
+            bool wide = h < 100 && buy != null; // short cards put the button beside the text instead of under it
+            float bx = wide ? x + w - 142 : x + 12;
+            Hud.Text(desc, x + 12, y + 34, wide ? w - 166 : w - 24, buy == null ? h - 42 : wide ? h - 38 : h - 74, 13, Hud.Dim);
             if (buy == null) return false;
-            if (sold) { Hud.Text("받음", x + 12, y + h - 36, 120, 28, 14, Hud.Dim, TextAnchor.MiddleLeft); return false; }
+            if (sold) { Hud.Text("받음", bx, y + h - 36, 120, 28, 14, Hud.Dim, TextAnchor.MiddleLeft); return false; }
             GUI.enabled = canBuy;
-            bool hit = Hud.Button(x + 12, y + h - 38, 130, 30, buy, 15);
+            bool hit = Hud.Button(bx, y + h - 38, 130, 30, buy, 15);
             GUI.enabled = true;
             return hit;
         }

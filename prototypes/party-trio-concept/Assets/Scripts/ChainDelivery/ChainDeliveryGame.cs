@@ -354,7 +354,9 @@ namespace PartyTrio.ChainDelivery
             Hud.Text("지금 할 일", px + 18, 18, 200, 20, 13, Hud.Dim);
             bool anyDead = false;
             foreach (var d in sim.Drones) if (d.Dead > 0) anyDead = true;
-            Hud.Text(sim.HintNow(), px + 18, 36, pw - 150, 34, 21, anyDead ? Hud.Bad : Hud.Ink, TextAnchor.MiddleLeft, true);
+            string hintNow = sim.HintNow();
+            bool longHint = hintNow.Length > 30;   // long lines wrapped to three rows and were cut off at 21 pt
+            Hud.Text(hintNow, px + 18, longHint ? 32 : 36, pw - 150, longHint ? 42 : 34, longHint ? 16 : 21, anyDead ? Hud.Bad : Hud.Ink, TextAnchor.MiddleLeft, true);
             Hud.Text("시간", px + pw - 120, 18, 100, 20, 13, Hud.Dim, TextAnchor.MiddleRight);
             Hud.Text(Hud.Clock(sim.T), px + pw - 120, 36, 100, 34, 24, Hud.Ink, TextAnchor.MiddleRight, true);
             Hud.Card(w - 166, 88, 150, 60, Hud.Panel);
@@ -366,12 +368,13 @@ namespace PartyTrio.ChainDelivery
                 var d = sim.Drones[i];
                 string tag = d.Dead > 0 ? "꺼짐 " + d.Dead.ToString("0.0") : i == 0 ? "나" : (i == 1 && twoPlayer) ? "2P" : "컴";
                 // each tag sits a little higher than the last, so they stay readable while the drones fly bunched up
-                Hud.WorldLabel(Cam, droneT[i].position + Vector3.up * (1.6f + i * 0.9f), tag, 14, d.Dead > 0 ? Hud.Bad : Hud.Ink);
+                Hud.WorldLabel(Cam, droneT[i].position + Vector3.up * (1.5f + i * 0.3f), tag, 14, d.Dead > 0 ? Hud.Bad : Hud.Ink);
             }
             foreach (var e in sim.Hazards)
                 if (!e.IsBar && e.Period > 0 && !e.On(sim.T) && Mathf.Abs(e.Center.X - camX) < 40)
                     Hud.WorldLabel(Cam, U(e.Center) + Vector3.up * 1.2f, "꺼짐 " + e.OffFor(sim.T).ToString("0.0"), 14, Hud.Dim);
-            Hud.WorldLabel(Cam, new Vector3(cfg.Goal + 10, cfg.RoofH + 3f, 0), "옥상 착륙장", 18, Hud.Good);
+            // from far down the street the label would float over buildings that are not the landing roof
+            if (cfg.Goal + 10 - camX < 90) Hud.WorldLabel(Cam, new Vector3(cfg.Goal + 10, cfg.RoofH + 3f, 0), "옥상 착륙장", 18, Hud.Good);
             // tilt gauge: the mark is where the cargo starts to slide
             float slip = sim.SlipTilt, tilt = sim.Tilt, gx = w - 226, gy = 158, gw = 180;
             Color tc = tilt > slip ? Hud.Bad : tilt > slip * 0.6f ? Hud.Warn : Hud.Good;

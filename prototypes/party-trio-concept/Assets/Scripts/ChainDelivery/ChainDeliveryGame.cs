@@ -87,7 +87,7 @@ namespace PartyTrio.ChainDelivery
                 for (float x = x0 + 6 + (side < 0 ? 11 : 0); x < x1; x += 22f)
                 {
                     Models.Spawn(root, "lamp", new Vector3(x, 0, side * (Z + 4.5f)), Color.white, side * 90f);
-                    Models.Spawn(root, "tree", new Vector3(x + 11, 0, side * (Z + 6f)), Color.white, x * 7f);
+                    Models.Spawn(root, ((int)x / 22) % 2 == 0 ? "tree" : "tree_fat", new Vector3(x + 11, 0, side * (Z + 6f)), Color.white, x * 7f);
                 }
             }
 

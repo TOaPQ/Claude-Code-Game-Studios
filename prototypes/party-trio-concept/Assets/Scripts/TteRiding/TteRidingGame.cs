@@ -22,6 +22,9 @@ namespace PartyTrio.TteRiding
 
         static readonly string[] RoleName = { "조향", "동력", "정비" };
         static readonly string[] RoleHex = { "#ff5d73", "#ffc145", "#4de0c1" };
+        static readonly string[] RiderModels = { "rider", "rider_b", "rider_c" };
+        static readonly string[] CarModels = { "car", "car_suv", "car_taxi", "car_hatch", "car_van" };
+        static readonly string[] TreeModels = { "tree", "tree_pine", "tree_fat" };
         static readonly string[] RoleDesc =
         {
             "← → 핸들. 브레이크가 없어서 미리 피해야 합니다. 차를 피하고 길 안쪽을 지킵니다.",
@@ -149,7 +152,7 @@ namespace PartyTrio.TteRiding
                         if (lamp != null) lamp.transform.rotation = along * Quaternion.Euler(0, side > 0 ? 180 : 0, 0);
                     }
                     else if (idx % 4 == (side > 0 ? 2 : 0))
-                        Models.Spawn(root, "tree", Pos(s, side * (hw + 60)), Color.white, idx * 47f);
+                        Models.Spawn(root, TreeModels[idx % TreeModels.Length], Pos(s, side * (hw + 60)), Color.white, idx * 47f);
                 }
             // finish line
             for (int i = 0; i < 10; i++)
@@ -164,7 +167,7 @@ namespace PartyTrio.TteRiding
                 var t = new GameObject("car").transform;
                 t.SetParent(root, false);
                 carT.Add(t);
-                if (Models.Spawn(t, "car", Vector3.zero, Prim.Hex(CarHex[carT.Count % CarHex.Length])) != null) continue;
+                if (Models.Spawn(t, CarModels[carT.Count % CarModels.Length], Vector3.zero, Prim.Hex(CarHex[carT.Count % CarHex.Length])) != null) continue;
                 Prim.Box(t, "body", new Vector3(0, 0.6f, 0), new Vector3(1.9f, 0.9f, 4.2f), Prim.Hex("#e9e2d0"));
                 Prim.Box(t, "cabin", new Vector3(0, 1.3f, 0.2f), new Vector3(1.6f, 0.7f, 2.0f), Prim.Hex("#2a3350"));
                 Prim.Box(t, "tailL", new Vector3(-0.6f, 0.7f, -2.11f), new Vector3(0.45f, 0.2f, 0.05f), Prim.Hex("#ff5d73"), 2.5f);
@@ -191,7 +194,7 @@ namespace PartyTrio.TteRiding
             {
                 float z = 1.15f - i * 1.15f;
                 Color c = Prim.Hex(RoleHex[i]);
-                bool riderModel = bikeModel && Models.Spawn(bike, "rider", new Vector3(0, 1.03f, z - 0.1f), c, 0f, 0.3f) != null;
+                bool riderModel = bikeModel && Models.Spawn(bike, RiderModels[i], new Vector3(0, 1.03f, z - 0.1f), c, 0f, 0.3f) != null;
                 if (!riderModel)
                 {
                     var body = Prim.Capsule(bike, "rider" + i, new Vector3(0, 1.5f, z), 0.5f, 1.0f, c, 0.35f).transform;

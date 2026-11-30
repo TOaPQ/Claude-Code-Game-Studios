@@ -236,29 +236,72 @@ SEATS = (1.15, 0.0, -1.15)          # rider slots along the bike, front first (m
 
 
 def bike3():
+    """Three-seat tandem ("triplet"). Reference: crossover drive, i.e. the cranks are linked by
+    timing chains on the left and the rear crank drives the rear wheel by a chain on the right;
+    each stoker's bars clamp to the seatpost ahead (Wikipedia, Tandem bicycle)."""
     tube = lambda a, b, r=0.035, m=FRAME: limb(a, b, r, m, verts=10)
-    tube((0, 0.38, -2.2), (0, 0.50, 1.55))                    # long bottom tube
-    tube((0, 0.88, -1.45), (0, 0.92, 1.72))                   # long top tube
-    tube((0, 0.38, -2.2), (0, 0.88, -1.45))                   # rear stay
-    tube((0, 0.50, 1.55), (0, 0.92, 1.72))                    # head tube
-    tube((0, 0.92, 1.72), (0, 1.36, 1.67), m=METAL)           # steering stem
-    for s in (-1, 1):
-        tube((s * 0.06, 0.38, 2.2), (0, 0.72, 1.66), 0.025, METAL)   # fork
-    for z in SEATS:
+    head_lo, head_hi = (0, 0.55, 1.58), (0, 0.95, 1.70)
+    tube(head_lo, head_hi, 0.045)                                 # head tube
+    tube((0, 0.95, 1.70), (0, 0.98, -1.25))                       # top tube over all three seats
+    for z in SEATS:                                               # seat tubes down to each bottom bracket
+        tube((0, 0.42, z + 0.18), (0, 1.0, z - 0.12), 0.035)
+    tube(head_lo, (0, 0.42, SEATS[0] + 0.18), 0.04)               # down tube
+    tube((0, 0.42, SEATS[0] + 0.18), (0, 0.42, SEATS[2] + 0.18), 0.04)   # boom tube along the bottom brackets
+    for k in range(2):                                            # tandem "lateral" tubes, captain to stoker
+        tube((0, 0.95, SEATS[k] - 0.05), (0, 0.42, SEATS[k + 1] + 0.18), 0.025)
+    for sx in (-1, 1):
+        tube((sx * 0.06, 0.38, -2.2), (sx * 0.03, 0.42, SEATS[2] + 0.18), 0.022)   # chain stays
+        tube((sx * 0.06, 0.38, -2.2), (sx * 0.02, 0.98, SEATS[2] - 0.12), 0.02)    # seat stays
+        tube((sx * 0.07, 0.38, 2.2), (0, 0.62, 1.62), 0.025, METAL)                # fork
+    tube((0, 0.95, 1.70), (0, 1.38, 1.66), 0.025, METAL)          # steerer and stem
+    # captain's bars: riser bar with grips and a brake lever
+    limb((-0.32, 1.40, 1.72), (0.32, 1.40, 1.72), 0.022, METAL, verts=8)
+    for sx in (-1, 1):
+        limb((sx * 0.2, 1.40, 1.72), (sx * 0.33, 1.40, 1.72), 0.032, DARK, verts=8)
+        limb((sx * 0.22, 1.42, 1.74), (sx * 0.28, 1.36, 1.86), 0.01, DARK, verts=6)
+    for k, z in enumerate(SEATS):
         hip = z - 0.1
-        tube((0, 0.47, z + 0.2), (0, 0.98, hip), 0.03)        # seat tube down to the crank
-        box((0.2, 0.06, 0.36), (0, 1.0, hip), DARK, bevel=0.03)
-        cyl(0.11, 0.03, (0, 0.55, z + 0.25), METAL, axis="x", verts=16)   # chainring
-        bz = hip + 0.62
-        if z != SEATS[0]:
-            tube((0, 0.9, bz), (0, 1.36, bz), 0.02, METAL)    # the back two hold a bar behind the saddle ahead
-        limb((-0.3, 1.36, bz), (0.3, 1.36, bz), 0.02, METAL, verts=8)
-        for s in (-1, 1):
-            limb((s * 0.2, 1.36, bz), (s * 0.3, 1.36, bz), 0.03, DARK, verts=8)
-    limb((0, 0.55, -0.9), (0, 0.55, 1.4), 0.012, DARK, caps=False, verts=6)   # chain
-    box((0.1, 0.02, 0.5), (0, 0.80, -2.2), FRAME, bevel=0.01)                 # rear mudguard
-    box((0.08, 0.08, 0.04), (0, 0.72, -2.47), "e_ff5d73", bevel=0.01)         # tail light
-    box((0.1, 0.1, 0.06), (0, 1.22, 1.78), "e_fff2c0", bevel=0.02)            # head light
+        cyl(0.02, 0.12, (0, 1.04, hip - 0.02), METAL, verts=8)      # seatpost
+        box((0.18, 0.06, 0.30), (0, 1.0 + 0.08, hip), DARK, bevel=0.03)   # saddle
+        box((0.10, 0.04, 0.12), (0, 1.07, hip + 0.18), DARK, bevel=0.02)  # saddle nose
+        if k > 0:
+            # stoker bars on a stem clamped round the seatpost ahead
+            fz = SEATS[k - 1] - 0.1
+            limb((0, 1.0, fz - 0.03), (0, 1.12, fz - 0.22), 0.018, METAL, verts=8)
+            limb((-0.22, 1.12, fz - 0.24), (0.22, 1.12, fz - 0.24), 0.018, METAL, verts=8)
+            for sx in (-1, 1):
+                limb((sx * 0.22, 1.12, fz - 0.24), (sx * 0.24, 1.08, fz - 0.42), 0.026, DARK, verts=8)
+        bb = (0, 0.42, z + 0.18)
+        cyl(0.045, 0.16, bb, METAL, axis="x", verts=12)            # bottom bracket shell
+        for sx, ph in ((-1, 0.5), (1, -0.5)):
+            # crank arms point opposite ways, pedals at their ends
+            cz, cy = math.sin(ph * math.pi) * 0.17, -math.cos(ph * math.pi) * 0.0 + (0.17 if sx < 0 else -0.17)
+            end = (sx * 0.12, bb[1] + cy * 0.6, bb[2] + cz)
+            limb((sx * 0.09, bb[1], bb[2]), end, 0.016, METAL, verts=6)
+            box((0.10, 0.025, 0.07), (sx * 0.17, end[1], end[2]), DARK, bevel=0.008)
+        cyl(0.12, 0.012, (-0.085, bb[1], bb[2]), DARK, axis="x", verts=20)   # left timing ring
+        if k == len(SEATS) - 1:
+            cyl(0.17, 0.012, (0.085, bb[1], bb[2]), METAL, axis="x", verts=24)   # right drive ring
+    # timing chains on the left, linking every crank to the next
+    for k in range(2):
+        a, b = SEATS[k] + 0.18, SEATS[k + 1] + 0.18
+        for dy in (0.12, -0.12):
+            limb((-0.085, 0.42 + dy, a), (-0.085, 0.42 + dy, b), 0.008, DARK, caps=False, verts=5)
+    # drive chain on the right, rear crank to the rear sprocket
+    rz = SEATS[2] + 0.18
+    for dy, dr in ((0.17, 0.07), (-0.17, -0.07)):
+        limb((0.085, 0.42 + dy, rz), (0.085, 0.38 + dr, -2.2), 0.008, DARK, caps=False, verts=5)
+    cyl(0.075, 0.03, (0.085, 0.38, -2.2), METAL, axis="x", verts=16)   # cassette
+    limb((0.09, 0.30, -2.05), (0.09, 0.22, -2.12), 0.015, DARK, verts=6)  # derailleur
+    # mudguards, rack, lights, kickstand
+    box((0.11, 0.02, 0.65), (0, 0.80, -2.12), FRAME, bevel=0.01, rot=(math.radians(-14), 0, 0))
+    box((0.11, 0.02, 0.55), (0, 0.80, 2.18), FRAME, bevel=0.01, rot=(math.radians(14), 0, 0))
+    box((0.34, 0.03, 0.42), (0, 0.98, -2.15), METAL, bevel=0.01)      # rear rack
+    for sx in (-1, 1):
+        limb((sx * 0.15, 0.98, -2.0), (sx * 0.07, 0.40, -2.18), 0.01, METAL, verts=6)
+    box((0.08, 0.08, 0.04), (0, 0.92, -2.4), "e_ff5d73", bevel=0.01)     # tail light
+    box((0.12, 0.1, 0.08), (0, 1.22, 1.80), "e_fff2c0", bevel=0.02)      # head light
+    limb((0.08, 0.42, SEATS[2] + 0.1), (0.2, 0.02, SEATS[2] - 0.15), 0.012, METAL, verts=6)   # kickstand
     finish("bike3")
 
 
@@ -291,20 +334,47 @@ def car():
 
 # ----------------------------------------------------------------------------- drone, cargo
 def drone():
-    """Body takes the player colour. Motors sit at (+-0.88, 0.16, +-0.88); rotors are separate."""
-    box((0.95, 0.30, 1.25), (0, 0, 0), "tint", bevel=0.13)
-    ball(0.62, (0, 0.13, 0.08), "c_1c2238", scale=(1, 0.5, 1.3))
-    box((0.5, 0.05, 0.05), (0, 0.02, 0.63), "e_ffffff", bevel=0.01)
-    ball(0.26, (0, -0.2, 0.42), "c_1c2238")
-    ball(0.1, (0, -0.22, 0.52), "e_7df9ff", seg=10)
+    """Heavy-lift delivery drone after the DJI FlyCart 30 layout: four folding arms, each with
+    coaxial motors (8 rotors in all), two battery packs on top, skid landing gear and a winch
+    underneath. Body and battery stripes take the player colour. Motors sit at (+-0.88, 0.16, +-0.88);
+    the top rotors are separate objects that the game spins."""
+    CARBON, GREY, LIGHT = "c_2a2f45", "c_8a90ad", "c_cfd3e6"
+    box((0.78, 0.26, 1.0), (0, 0, 0), "tint", bevel=0.12)             # fuselage
+    box((0.70, 0.08, 0.86), (0, 0.15, 0), CARBON, bevel=0.04)         # top deck
+    for sx in (-1, 1):                                               # two battery packs
+        box((0.24, 0.26, 0.44), (sx * 0.15, 0.32, -0.05), LIGHT, bevel=0.05)
+        box((0.245, 0.05, 0.445), (sx * 0.15, 0.36, -0.05), "tint", bevel=0.0)
+        box((0.08, 0.03, 0.06), (sx * 0.15, 0.46, 0.12), "c_23263a", bevel=0.01)
+    cyl(0.07, 0.12, (0, 0.30, 0.34), GREY, verts=12)                  # GNSS mast
+    cyl(0.11, 0.04, (0, 0.38, 0.34), LIGHT, verts=16)
+    box((0.5, 0.12, 0.08), (0, -0.02, 0.52), "c_1c2238", bevel=0.03)  # front sensor bar
+    for sx in (-1, 1):
+        ball(0.07, (sx * 0.14, -0.02, 0.56), "e_7df9ff", seg=10)
+    ball(0.2, (0, -0.18, 0.40), "c_1c2238")                          # camera ball
+    ball(0.08, (0, -0.2, 0.49), "e_7df9ff", seg=10)
     for sx in (-1, 1):
         for sz in (-1, 1):
-            limb((sx * 0.3, 0.02, sz * 0.4), (sx * 0.88, 0.04, sz * 0.88), 0.055, "c_cfd3e6", verts=10)
-            cyl(0.15, 0.24, (sx * 0.88, 0.06, sz * 0.88), "c_3d4672", verts=14, bevel=0.03)
-        limb((sx * 0.38, -0.12, 0.35), (sx * 0.5, -0.42, 0.4), 0.025, "c_9aa0b8", verts=8)
-        limb((sx * 0.38, -0.12, -0.35), (sx * 0.5, -0.42, -0.4), 0.025, "c_9aa0b8", verts=8)
-        limb((sx * 0.5, -0.42, -0.6), (sx * 0.5, -0.42, 0.6), 0.03, "c_9aa0b8", verts=8)
-    cyl(0.05, 0.18, (0, -0.22, -0.05), "c_9aa0b8", verts=8)      # chain hook
+            root, tip = (sx * 0.28, 0.02, sz * 0.38), (sx * 0.88, 0.06, sz * 0.88)
+            mid = tuple((a + b) / 2 for a, b in zip(root, tip))
+            limb(root, tip, 0.06, CARBON, verts=12)                  # carbon arm
+            cyl(0.085, 0.12, mid, GREY, verts=12)                     # folding knuckle
+            cyl(0.15, 0.16, (tip[0], 0.13, tip[2]), "c_3d4672", verts=16, bevel=0.03)   # upper motor
+            cyl(0.15, 0.16, (tip[0], -0.04, tip[2]), "c_3d4672", verts=16, bevel=0.03)  # lower motor
+            cyl(0.04, 0.05, (tip[0], -0.14, tip[2]), "c_23263a", verts=8)
+            # the lower (coaxial) rotor, drawn still as a faint cross
+            box((1.0, 0.015, 0.09), (tip[0], -0.17, tip[2]), "c_6a7090", bevel=0.004, rot=(0, math.radians(30), 0))
+            box((1.0, 0.015, 0.09), (tip[0], -0.17, tip[2]), "c_6a7090", bevel=0.004, rot=(0, math.radians(120), 0))
+            led = "e_7dff9b" if sz > 0 else "e_ff5d73"                # green at the front, red at the back
+            ball(0.06, (tip[0] + sx * 0.12, 0.0, tip[2] + sz * 0.12), led, seg=8)
+    for sx in (-1, 1):                                               # skid landing gear
+        for sz in (-1, 1):
+            limb((sx * 0.3, -0.12, sz * 0.32), (sx * 0.52, -0.62, sz * 0.36), 0.03, LIGHT, verts=8)
+        limb((sx * 0.52, -0.62, -0.6), (sx * 0.52, -0.62, 0.6), 0.035, LIGHT, verts=8)
+        for sz in (-1, 1):
+            ball(0.07, (sx * 0.52, -0.62, sz * 0.6), "c_23263a", seg=8)
+    box((0.3, 0.22, 0.28), (0, -0.25, -0.12), GREY, bevel=0.04)       # winch
+    cyl(0.07, 0.24, (0, -0.25, -0.12), "c_23263a", axis="x", verts=12)
+    cyl(0.04, 0.14, (0, -0.42, -0.12), "c_9aa0b8", verts=8)          # hook
     finish("drone")
 
 
@@ -337,37 +407,80 @@ DESK, DESKTOP, STEEL = "c_3d4672", "c_cfd3e6", "c_55597a"
 
 
 def counter():
-    """Check-in desk. Origin is where the passenger stands; the desk is 0.7 m ahead (+z)."""
+    """Check-in desk. Origin is where the passenger stands; the desk is 0.7 m ahead (+z).
+    The bag goes on a weigh belt beside the passenger, then a second belt carries it off
+    (stainless slider bed, diamond-pattern belt, two-belt layout: Robson check-in conveyor)."""
     box((2.6, 1.05, 0.85), (0, 0.525, 0.72), DESK, bevel=0.05)
     box((2.7, 0.07, 0.98), (0, 1.08, 0.72), DESKTOP, bevel=0.02)
     box((2.6, 0.12, 0.03), (0, 0.75, 0.285), "e_ff8fa3", bevel=0.0)
+    box((2.62, 0.08, 0.02), (0, 0.06, 0.29), "c_23263a", bevel=0.0)          # kick plate
     box((0.5, 0.36, 0.05), (-0.6, 1.36, 0.85), "c_1c2238", bevel=0.02, rot=(math.radians(-12), 0, 0))
     box((0.44, 0.28, 0.01), (-0.6, 1.36, 0.815), "e_78c8ff", bevel=0.0, rot=(math.radians(-12), 0, 0))
     cyl(0.03, 0.14, (-0.6, 1.16, 0.88), STEEL, verts=8)
-    box((0.9, 0.3, 0.85), (0.8, 0.15, -0.05), STEEL, bevel=0.03)             # baggage scale
-    box((0.8, 0.03, 0.75), (0.8, 0.31, -0.05), "c_23263a", bevel=0.0)
-    for s in (-1, 1):
-        cyl(0.04, 1.5, (s * 1.2, 1.85, 1.1), STEEL, verts=10)
+    box((0.32, 0.22, 0.04), (0.3, 1.24, 0.6), "c_1c2238", bevel=0.01, rot=(math.radians(-25), 0, 0))   # card reader
+    box((0.2, 0.12, 0.2), (0.75, 1.17, 0.9), "c_e9e2d0", bevel=0.02)         # tag printer
+    # weigh belt (passenger side) and take-away belt behind it
+    box((0.95, 0.32, 0.8), (1.85, 0.16, 0.25), "c_aab0c4", bevel=0.03)
+    box((0.85, 0.03, 0.68), (1.85, 0.33, 0.25), "c_23263a", bevel=0.0)
+    for k in range(6):
+        box((0.84, 0.005, 0.02), (1.85, 0.347, 0.0 + k * 0.1), "c_3a3f58", bevel=0.0)   # belt ribs
+    box((0.95, 0.32, 0.8), (1.85, 0.16, 1.1), "c_aab0c4", bevel=0.03)
+    box((0.85, 0.03, 0.68), (1.85, 0.33, 1.1), "c_23263a", bevel=0.0)
+    box((0.06, 0.6, 1.75), (2.36, 0.62, 0.65), "c_aab0c4", bevel=0.02)       # side guard
+    box((0.24, 0.16, 0.06), (1.4, 1.2, 0.3), "c_1c2238", bevel=0.01)         # scale display
+    box((0.2, 0.08, 0.01), (1.4, 1.2, 0.268), "e_7dff9b", bevel=0.0)
+    cyl(0.025, 0.85, (1.4, 0.75, 0.32), STEEL, verts=8)
+    box((0.6, 1.0, 0.04), (1.85, 0.85, 1.52), "c_23263a", bevel=0.0)         # rubber curtain into the wall
+    for k in range(5):
+        box((0.1, 0.95, 0.045), (1.6 + k * 0.12, 0.85, 1.5), "c_1c2238", bevel=0.0)
+    for s_ in (-1, 1):
+        cyl(0.04, 1.5, (s_ * 1.2, 1.85, 1.1), STEEL, verts=10)
     box((2.6, 0.5, 0.1), (0, 2.6, 1.1), "c_1c2238", bevel=0.03)
     box((2.4, 0.34, 0.03), (0, 2.6, 1.04), "e_ff8fa3", bevel=0.0)
     finish("counter")
 
 
 def scanner():
-    """Walk-through arch across z (people pass along x), with an x-ray belt beside it."""
-    for s in (-1, 1):
-        box((1.0, 2.2, 0.22), (0, 1.1, s * 1.0), "c_cfd3e6", bevel=0.05)
-        box((0.8, 1.8, 0.03), (0, 1.1, s * 0.885), "c_55597a", bevel=0.0)
+    """Walk-through arch across z (people pass along x), with an x-ray belt beside it.
+    The x-ray unit follows the usual checkpoint layout: a long tunnel on a belt at
+    waist height, lead curtains at both mouths, roller tables either side and an
+    operator screen."""
+    for s_ in (-1, 1):
+        box((1.0, 2.2, 0.22), (0, 1.1, s_ * 1.0), "c_cfd3e6", bevel=0.05)
+        box((0.8, 1.8, 0.03), (0, 1.1, s_ * 0.885), "c_55597a", bevel=0.0)
+        for k in range(6):                                                 # sensor lamps up each post
+            box((0.05, 0.08, 0.02), (0.42, 0.4 + k * 0.28, s_ * 0.875), "e_7dff9b" if k < 4 else "e_ff8fa3", bevel=0.0)
     box((1.0, 0.24, 2.22), (0, 2.3, 0), "c_cfd3e6", bevel=0.05)
     box((0.06, 0.1, 1.6), (-0.5, 2.3, 0), "e_ff8fa3", bevel=0.0)
     box((0.06, 0.1, 1.6), (0.5, 2.3, 0), "e_ff8fa3", bevel=0.0)
-    box((3.0, 0.75, 0.7), (-1.6, 0.375, 1.6), "c_55597a", bevel=0.04)        # conveyor
-    box((3.0, 0.04, 0.56), (-1.6, 0.77, 1.6), "c_23263a", bevel=0.0)
-    box((1.1, 0.7, 0.86), (-1.6, 1.14, 1.6), "c_cfd3e6", bevel=0.08)         # x-ray tunnel
-    box((1.12, 0.42, 0.6), (-1.6, 1.0, 1.6), "c_1c2238", bevel=0.0)
-    box((0.3, 0.2, 0.03), (-1.6, 1.3, 1.16), "e_7dff9b", bevel=0.0)
-    box((0.5, 0.1, 0.4), (-2.7, 0.84, 1.6), "c_8a8fa8", bevel=0.02)          # trays
-    box((0.5, 0.1, 0.4), (-0.5, 0.84, 1.6), "c_8a8fa8", bevel=0.02)
+    for s_ in (-1, 1):
+        box((0.9, 0.06, 0.4), (0, 0.03, s_ * 1.0), "c_55597a", bevel=0.01)     # feet
+    # x-ray unit along x at z = 1.7
+    zc, belt = 1.7, 0.78
+    box((1.7, 1.45, 1.0), (-1.6, 0.725, zc), "c_e9ecf5", bevel=0.08)          # body
+    box((1.72, 0.12, 1.02), (-1.6, 1.3, zc), "c_3d4672", bevel=0.02)          # stripe
+    box((1.74, 0.5, 0.7), (-1.6, belt + 0.26, zc), "c_0c0f1c", bevel=0.0)    # tunnel
+    for sx in (-1, 1):
+        for k in range(7):                                                   # lead curtain strips
+            box((0.02, 0.46, 0.09), (-1.6 + sx * 0.86, belt + 0.27, zc - 0.3 + k * 0.1), "c_2a2f45", bevel=0.0)
+    for x0, x1 in ((-3.9, -2.45), (-0.75, 0.0)):                          # roller tables
+        box((x1 - x0, 0.1, 0.75), ((x0 + x1) / 2, belt - 0.05, zc), "c_aab0c4", bevel=0.02)
+        n = int((x1 - x0) / 0.12)
+        for k in range(n):
+            cyl(0.028, 0.66, (x0 + 0.06 + k * 0.12, belt + 0.03, zc), "c_cfd3e6", axis="z", verts=8)
+        for sx in (x0 + 0.05, x1 - 0.05):
+            for sz in (-1, 1):
+                cyl(0.025, belt - 0.1, (sx, (belt - 0.1) / 2, zc + sz * 0.32), "c_55597a", verts=8)
+    box((1.7, 0.03, 0.62), (-1.6, belt + 0.01, zc), "c_23263a", bevel=0.0)     # belt through the tunnel
+    for k, x in enumerate((-3.6, -3.05)):                                    # grey trays waiting
+        box((0.5, 0.1, 0.4), (x, belt + 0.11, zc), "c_8a8fa8", bevel=0.02)
+        box((0.44, 0.02, 0.34), (x, belt + 0.155, zc), "c_6a7090", bevel=0.0)
+    box((0.5, 0.1, 0.4), (-0.35, belt + 0.11, zc), "c_8a8fa8", bevel=0.02)
+    # operator screen on a post at the exit
+    cyl(0.03, 0.6, (-0.45, belt + 0.55, zc + 0.6), "c_55597a", verts=8)
+    box((0.55, 0.36, 0.05), (-0.45, belt + 0.95, zc + 0.6), "c_1c2238", bevel=0.02, rot=(0, math.radians(25), 0))
+    box((0.48, 0.3, 0.01), (-0.45, belt + 0.95, zc + 0.57), "e_ffcd78", bevel=0.0, rot=(0, math.radians(25), 0))
+    box((0.3, 0.2, 0.03), (-2.4, 1.15, zc - 0.51), "e_7dff9b", bevel=0.0)       # status light
     finish("scanner")
 
 
@@ -491,8 +604,10 @@ def tree():
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-for f in (person, rider, suitcase, bike3, wheel, car, drone, rotor, crate,
-          counter, scanner, gate, bench, kiosk, photo, shutter, plant, lamp, tree):
+# car, rider and tree now come from CC0 models (tools/import_cc0.py writes them); the
+# functions above stay as the fallback look and are not exported here.
+for f in (person, suitcase, bike3, wheel, drone, rotor, crate,
+          counter, scanner, gate, bench, kiosk, photo, shutter, plant, lamp):
     f()
 building("building_a", 11, "e_ffcd78", "e_78c8ff")
 building("building_b", 23, "e_78c8ff", "e_ff8fa3")

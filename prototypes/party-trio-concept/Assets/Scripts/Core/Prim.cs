@@ -96,12 +96,24 @@ namespace PartyTrio.Core
             t.localScale = new Vector3(thickness, thickness, Mathf.Max(len, 0.0001f));
         }
 
-        /// <summary>A simple person: capsule body, sphere head, small box for luggage. No animation rig.</summary>
+        static readonly string[] PersonModels = { "person_a", "person_b", "person_c", "person_d", "person_e", "person_f" };
+
+        /// <summary>Picks a character model for a name, the same one every time. "staff" gets the uniformed one.</summary>
+        public static string PersonModel(string name)
+        {
+            if (name == "staff" && Models.Has("staff")) return "staff";
+            int h = 17;
+            foreach (char ch in name) h = h * 31 + ch;
+            string m = PersonModels[(h & 0x7fffffff) % PersonModels.Length];
+            return Models.Has(m) ? m : "person";
+        }
+
+        /// <summary>A person: a CC0 character model with the shirt in colour c, or primitives if no model loads.</summary>
         public static Transform Person(Transform parent, string name, Color c, bool luggage)
         {
             var root = new GameObject(name).transform;
             root.SetParent(parent, false);
-            if (Models.Spawn(root, "person", Vector3.zero, c, 0f, 0.15f) != null)
+            if (Models.Spawn(root, PersonModel(name), Vector3.zero, c, 0f, 0.15f) != null)
             {
                 if (luggage) Models.Spawn(root, "suitcase", new Vector3(0.45f, 0, -0.15f), Color.Lerp(c, Hex("#8a6b3d"), 0.6f));
                 return root;

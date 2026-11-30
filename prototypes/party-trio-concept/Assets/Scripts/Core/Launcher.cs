@@ -98,7 +98,8 @@ namespace PartyTrio.Core
                     Models.Spawn(bike, "wheel", new Vector3(0, 0.38f, 2.2f), Color.white);
                     Models.Spawn(bike, "wheel", new Vector3(0, 0.38f, -2.2f), Color.white);
                     string[] hex = { "#ff5d73", "#ffc145", "#4ee3c1" };
-                    for (int k = 0; k < 3; k++) Models.Spawn(bike, "rider", new Vector3(0, 1.03f, 1.05f - k * 1.15f), Prim.Hex(hex[k]), 0f, 0.3f);
+                    string[] riders = { "rider", "rider_b", "rider_c" };
+                    for (int k = 0; k < 3; k++) Models.Spawn(bike, riders[k], new Vector3(0, 1.03f, 1.05f - k * 1.15f), Prim.Hex(hex[k]), 0f, 0.3f);
                 }
                 else
                 {

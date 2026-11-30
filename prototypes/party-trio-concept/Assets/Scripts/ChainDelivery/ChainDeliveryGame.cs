@@ -97,10 +97,10 @@ namespace PartyTrio.ChainDelivery
                 }
                 Color fc = Prim.Hex("#7dff9b");
                 float y = s.H + 0.6f, hx0 = s.HoleX - s.HoleW / 2, hx1 = s.HoleX + s.HoleW / 2, hz0 = s.HoleZ - s.HoleD / 2, hz1 = s.HoleZ + s.HoleD / 2;
-                Prim.Box(root, "frame", new Vector3(hx0, y, s.HoleZ), new Vector3(0.3f, 1.3f, s.HoleD), fc, 1.5f);
-                Prim.Box(root, "frame", new Vector3(hx1, y, s.HoleZ), new Vector3(0.3f, 1.3f, s.HoleD), fc, 1.5f);
-                Prim.Box(root, "frame", new Vector3(s.HoleX, y, hz0), new Vector3(s.HoleW, 1.3f, 0.3f), fc, 1.5f);
-                Prim.Box(root, "frame", new Vector3(s.HoleX, y, hz1), new Vector3(s.HoleW, 1.3f, 0.3f), fc, 1.5f);
+                Prim.Box(root, "frame", new Vector3(hx0, y, s.HoleZ), new Vector3(0.3f, 1.3f, s.HoleD), fc, 0.7f);
+                Prim.Box(root, "frame", new Vector3(hx1, y, s.HoleZ), new Vector3(0.3f, 1.3f, s.HoleD), fc, 0.7f);
+                Prim.Box(root, "frame", new Vector3(s.HoleX, y, hz0), new Vector3(s.HoleW, 1.3f, 0.3f), fc, 0.7f);
+                Prim.Box(root, "frame", new Vector3(s.HoleX, y, hz1), new Vector3(s.HoleW, 1.3f, 0.3f), fc, 0.7f);
             }
             // tall solid blocks (the narrow tube) are the solids that are not part of a floor
             foreach (var b in sim.Solids)
@@ -114,10 +114,10 @@ namespace PartyTrio.ChainDelivery
                 GameObject go;
                 if (e.IsBar)
                 {
-                    go = Prim.Box(root, "bar", U(e.Center), new Vector3(e.Len * 2, 0.7f, Z * 2), Prim.Hex("#ff3b5c"), 2f);
+                    go = Prim.Box(root, "bar", U(e.Center), new Vector3(e.Len * 2, 0.7f, Z * 2), Prim.Hex("#ff3b5c"), 0.8f);
                     Prim.Cyl(root, "hub", U(e.Center), 1.6f, Z * 2, Prim.Hex("#e6e9ff")).transform.rotation = Quaternion.Euler(90, 0, 0);
                 }
-                else go = Prim.Box(root, "electric", U(e.Center), U(e.Size), Prim.Hex("#ff3b5c"), 2f);
+                else go = Prim.Box(root, "electric", U(e.Center), U(e.Size), Prim.Hex("#ff3b5c"), 0.8f);
                 hazardGo.Add(go);
             }
             foreach (var w in sim.Winds)
@@ -238,7 +238,7 @@ namespace PartyTrio.ChainDelivery
                 {
                     go.transform.position = U(e.CenterAt(t));
                     bool on = e.On(t);
-                    Prim.Paint(go, on ? Prim.Hex("#ff3b5c") : Prim.Hex("#3a1c2a"), on ? 2.2f : 0f);
+                    Prim.Paint(go, on ? Prim.Hex("#ff3b5c") : Prim.Hex("#3a1c2a"), on ? 0.8f : 0f);
                 }
             }
             for (int i = 0; i < gusts.Count; i++)
@@ -336,7 +336,7 @@ namespace PartyTrio.ChainDelivery
         {
             float w = Hud.W, x = (w - 720) / 2, y = 90;
             Hud.Rect(x, y, 720, 520, Hud.Panel);
-            Hud.Rect(x, y, 720, 6, Prim.Hex("#7dff9b"));
+            Hud.Rect(x + 16, y, 720 - 32, 5, Prim.Hex("#7dff9b"));   // inset: a full-width bar pokes out past the rounded corners
             Hud.Text("사슬 배달", x, y + 24, 720, 50, 38, Prim.Hex("#7dff9b"), TextAnchor.MiddleCenter, true);
             Hud.Text("드론들이 무거운 짐 하나에 사슬로 묶여 있습니다. 다 같이 위로 당겨야 짐이 뜨고, 전기에 닿은 드론은 잠깐 꺼져서 짐과 함께 매달립니다. 짐이 전기에 다섯 번 닿으면 실패입니다.",
                 x + 40, y + 90, 640, 90, 18, Hud.Ink);

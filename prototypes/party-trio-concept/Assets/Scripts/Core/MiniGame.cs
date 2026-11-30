@@ -34,7 +34,7 @@ namespace PartyTrio.Core
             float w = 760, h = 250 + rows.Length * 30, x = (Hud.W - w) / 2, y = (Hud.H - h) / 2;
             Hud.Rect(0, 0, Hud.W, Hud.H, new Color(0, 0, 0, 0.6f));
             Hud.Rect(x, y, w, h, Hud.Panel);
-            Hud.Rect(x, y, w, 6, accent);
+            Hud.Rect(x + 16, y, w - 32, 5, accent);
             Hud.Text(title, x, y + 24, w, 50, 38, accent, TextAnchor.MiddleCenter, true);
             Hud.Text(sub, x + 30, y + 84, w - 60, 60, 18, Hud.Ink, TextAnchor.UpperCenter);
             for (int i = 0; i < rows.Length; i++)

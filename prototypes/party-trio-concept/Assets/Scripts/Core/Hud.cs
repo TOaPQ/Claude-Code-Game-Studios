@@ -230,7 +230,7 @@ namespace PartyTrio.Core
         /// Marker for a place in the world: sits on it while it is on screen, slides to the screen
         /// edge with an arrow-like tag when it is off screen or behind the camera.
         /// </summary>
-        public static void Waypoint(Camera cam, Vector3 world, string s, Color c)
+        public static void Waypoint(Camera cam, Vector3 world, string s, Color c, float clearLeftW = 0f, float clearLeftH = 0f, float clearRightW = 0f, float clearBottomH = 0f)
         {
             if (cam == null) return;
             Vector3 sp = cam.WorldToScreenPoint(world);
@@ -239,6 +239,9 @@ namespace PartyTrio.Core
             if (sp.z < 0.1f) { x = w - x; y = h + 400f; }      // behind: mirror and push to the bottom edge
             bool off = x < 70 || x > w - 70 || y < 110 || y > h - 70 || sp.z < 0.1f;
             x = Mathf.Clamp(x, 70, w - 70); y = Mathf.Clamp(y, 110, h - 70);
+            // keep the marker off the cards in the top-left and bottom-right corners
+            if (x < clearLeftW + 40 && y < clearLeftH + 56) y = clearLeftH + 56;
+            if (x > w - clearRightW - 40 && y > h - clearBottomH - 12) y = h - clearBottomH - 12;
             float tw = Mathf.Max(64f, s.Length * 15f + 26f);
             Card(x - tw / 2, y - 44, tw, 28, new Color(0.04f, 0.05f, 0.1f, off ? 0.95f : 0.8f), false);
             Text(s, x - tw / 2, y - 44, tw, 28, 14, c, TextAnchor.MiddleCenter, true);

@@ -409,7 +409,7 @@ namespace PartyTrio.FinalCall
                 bool mineGate = s.Gate == sim.Gate;
                 Color c = s.Gate >= 0 ? (mineGate ? Hud.Good : Hud.Dim) : m != null ? NeedColor(m.Need) : Hud.Dim;
                 string text = s.Name + (s.HasQueue ? "  줄 " + Mathf.CeilToInt(s.Queue) + "명" : "");
-                Hud.WorldLabel(Cam, new Vector3(s.X, 3.9f, s.Z + 1), text, s == target ? 17 : 14, c, s == target);
+                Hud.WorldLabel(Cam, new Vector3(s.X, 3.9f, s.Z + 1), text, s == target ? 17 : 14, c, true);   // the lit room is too bright for bare text
                 if (m != null && m.Mini == MiniKind.Wait && m.Prog > 0)
                     Hud.WorldLabel(Cam, new Vector3(s.X, 1.2f, s.Z), m.Label + " " + Mathf.CeilToInt(m.Dur - m.Prog) + "초", 16, Hud.Good, true);
             }
@@ -420,7 +420,7 @@ namespace PartyTrio.FinalCall
                 Vector3 head = new Vector3(t.X, 2.5f, t.Z);
                 string tag = "일행" + (sim.P.Count > 2 ? " " + i : "");
                 if (t.WorkLabel != null) tag += " · " + t.WorkLabel;
-                Hud.WorldLabel(Cam, head, tag, 13, Color.white);
+                Hud.WorldLabel(Cam, head, tag, 13, Color.white, true);
                 if (t.Say != null) Hud.WorldLabel(Cam, head + Vector3.up * 1.1f, t.Say, 15, Color.white, true);
             }
 
@@ -476,7 +476,7 @@ namespace PartyTrio.FinalCall
             if (target != null && !me.Boarded && phase == Phase.Play && sim.Mini == null)
             {
                 float far = Mathf.Sqrt((target.X - me.X) * (target.X - me.X) + (target.Z - me.Z) * (target.Z - me.Z));
-                Hud.Waypoint(Cam, new Vector3(target.X, 2.3f, target.Z), Mathf.RoundToInt(far) + "m", Hud.Good);
+                Hud.Waypoint(Cam, new Vector3(target.X, 2.3f, target.Z), Mathf.RoundToInt(far) + "m", Hud.Good, bx + bw, by + bh, 130, 160);
             }
             if (sim.ToastT > 0)
             {
@@ -565,7 +565,7 @@ namespace PartyTrio.FinalCall
         {
             float w = Hud.W, x = (w - 760) / 2, y = 70;
             Hud.Rect(x, y, 760, 560, Hud.Panel);
-            Hud.Rect(x, y, 760, 6, Prim.Hex("#39d5ff"));
+            Hud.Rect(x + 16, y, 760 - 32, 5, Prim.Hex("#39d5ff"));
             Hud.Text("파이널 콜", x, y + 22, 760, 50, 38, Prim.Hex("#39d5ff"), TextAnchor.MiddleCenter, true);
             Hud.Text("출발 3분 30초 전, 매번 새로 만들어지는 공항입니다. 탑승권의 할 일을 일행과 나눠 끝내고 모두 탑승구에 가야 합니다. 보안검색을 지나면 되돌아갈 수 없습니다.",
                 x + 40, y + 84, 680, 80, 17, Hud.Ink);

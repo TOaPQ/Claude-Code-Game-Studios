@@ -178,9 +178,9 @@ namespace PartyTrio.Core
     public class PostFx : MonoBehaviour
     {
         /// <summary>Brightness above which a pixel starts to glow (0..1).</summary>
-        public float Threshold = 0.72f;
+        public float Threshold = 0.78f;
         /// <summary>Strength of the glow added back to the picture.</summary>
-        public float Intensity = 0.9f;
+        public float Intensity = 0.65f;
         /// <summary>Darkening toward the screen corners.</summary>
         public float Vignette = 0.45f;
 

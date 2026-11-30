@@ -52,6 +52,9 @@ namespace PartyTrio.TteRiding
             Sun.intensity = 0.95f;
             Sun.transform.rotation = Quaternion.Euler(30, 28, 0);
             Look.Sky(Cam, Sun, Prim.Hex("#5b4bb0"), Prim.Hex("#3a2f66"), Prim.Hex("#141627"), 50f, 240f);
+            // the dusk ambient alone left the riders' shadow side nearly black; lift the side and ground light
+            RenderSettings.ambientEquatorColor = new Color(0.42f, 0.38f, 0.60f);
+            RenderSettings.ambientGroundColor = new Color(0.22f, 0.20f, 0.32f);
         }
 
         /// <summary>World position of a point on the road: s along it, d sideways.</summary>
@@ -393,7 +396,7 @@ namespace PartyTrio.TteRiding
         {
             float w = Hud.W, x = (w - 760) / 2, y = 70;
             Hud.Rect(x, y, 760, 560, Hud.Panel);
-            Hud.Rect(x, y, 760, 6, Hud.Warn);
+            Hud.Rect(x + 16, y, 760 - 32, 5, Hud.Warn);
             Hud.Text("떼라이딩", x, y + 22, 760, 50, 38, Hud.Warn, TextAnchor.MiddleCenter, true);
             Hud.Text("3인용 자전거 한 대로 모임 장소까지 갑니다. 한 자리를 고르면 나머지 두 자리는 컴퓨터가 탑니다. 달리는 중에도 1~3 키로 자리를 바꿀 수 있습니다.",
                 x + 40, y + 84, 680, 60, 17, Hud.Ink);

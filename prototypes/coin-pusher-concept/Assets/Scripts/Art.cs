@@ -36,6 +36,9 @@ namespace CoinPusher
             return new Material(baseMat);
         }
 
+        /// <summary>How bright "glow 1" is in HDR. Above 1 so glowing parts feed the bloom.</summary>
+        public const float GlowBoost = 2.4f;
+
         /// <summary>A cached Standard material. glow 0..1 trades lit colour for emission (no HDR here).</summary>
         public static Material Mat(Color c, float metal = 0f, float gloss = 0.3f, float glow = 0f)
         {
@@ -50,10 +53,10 @@ namespace CoinPusher
             {
                 m.EnableKeyword("_EMISSION");
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-                float k = Mathf.Clamp01(glow);
-                Color lit = c * (1f - 0.85f * k); lit.a = c.a;
+                // The camera renders in HDR with bloom, so emission above 1 reads as light instead of clipping.
+                Color lit = c * (1f - 0.6f * Mathf.Clamp01(glow)); lit.a = c.a;
                 m.color = lit;
-                m.SetColor("_EmissionColor", c * (0.9f * k));
+                m.SetColor("_EmissionColor", c * (glow * GlowBoost));
             }
             mats[key] = m;
             return m;
@@ -63,18 +66,25 @@ namespace CoinPusher
         public static Material Named(string slot)
         {
             string s = slot.ToLowerInvariant();
+            if (s.Contains("ledpink")) return Mat(Hex("#ff4f9a"), 0f, 0.4f, 1.3f);
+            if (s.Contains("ledcyan")) return Mat(Hex("#3fe6d6"), 0f, 0.4f, 1.3f);
+            if (s.Contains("ledgold")) return Mat(Hex("#ffc640"), 0f, 0.4f, 1.3f);
+            if (s.Contains("wheeltext")) return Mat(Hex("#fff6d8"), 0f, 0.4f, 0.7f);
+            if (s.Contains("glasspane")) return Glass();
+            if (s.Contains("shelftop")) return Mat(Hex("#232a4a"), 0.85f, 0.72f);
+            if (s.Contains("star")) return Mat(Hex("#ffe28a"), 0f, 0.5f, 1.1f);
             if (s.Contains("gold")) return Mat(Hex("#f2c14e"), 1f, 0.78f);
             if (s.Contains("chrome")) return Mat(Hex("#dfe6f0"), 1f, 0.9f);
             if (s.Contains("felt")) return Felt();
             if (s.Contains("cabinetdark")) return Mat(Hex("#2a1020"), 0.1f, 0.55f);
-            if (s.Contains("cabinet")) return Mat(Hex("#b3122e"), 0.15f, 0.82f);
+            if (s.Contains("cabinet")) return Mat(Hex("#b10f2c"), 0.35f, 0.9f);
             if (s.Contains("bulb")) return Bulb();
             if (s.Contains("neon")) return Mat(Hex("#ffd23f"), 0f, 0.4f, 1f);
             if (s.Contains("glass")) return Mat(Hex("#1b2238"), 0.6f, 0.95f);
-            if (s.Contains("wheela")) return Mat(Hex("#e63462"), 0.1f, 0.7f, 0.25f);
-            if (s.Contains("wheelb")) return Mat(Hex("#2b9eb3"), 0.1f, 0.7f, 0.25f);
-            if (s.Contains("wheelc")) return Mat(Hex("#fcab10"), 0.1f, 0.7f, 0.25f);
-            if (s.Contains("wheeld")) return Mat(Hex("#44af69"), 0.1f, 0.7f, 0.25f);
+            if (s.Contains("wheela")) return Mat(Hex("#e63462"), 0.1f, 0.8f, 0.18f);
+            if (s.Contains("wheelb")) return Mat(Hex("#2b9eb3"), 0.1f, 0.8f, 0.18f);
+            if (s.Contains("wheelc")) return Mat(Hex("#fcab10"), 0.1f, 0.8f, 0.18f);
+            if (s.Contains("wheeld")) return Mat(Hex("#44af69"), 0.1f, 0.8f, 0.18f);
             if (s.Contains("black")) return Mat(Hex("#10121a"), 0.2f, 0.5f);
             if (s.Contains("stripe")) return Mat(Hex("#ffd23f"), 0.2f, 0.7f, 0.2f);
             return Mat(Hex("#8a8f9c"), 0.3f, 0.5f);
@@ -90,43 +100,110 @@ namespace CoinPusher
                 bulb.color = Hex("#3a2d10");
                 bulb.EnableKeyword("_EMISSION");
                 bulb.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-                bulb.SetColor("_EmissionColor", Hex("#ffe9a8"));
+                bulb.SetColor("_EmissionColor", Hex("#ffe9a8") * GlowBoost);
             }
             return bulb;
         }
 
         static Material feltMat;
+        /// <summary>Green baize with a printed diamond lattice and a gold border. One copy covers a whole face.</summary>
         static Material Felt()
         {
             if (feltMat != null) return feltMat;
             if (felt == null)
             {
-                const int n = 128;
+                const int n = 512;
                 felt = new Texture2D(n, n, TextureFormat.RGB24, true);
                 var rnd = new System.Random(7);
                 var px = new Color[n * n];
-                Color a = Hex("#0f5b46"), b = Hex("#147a5c");
-                for (int i = 0; i < px.Length; i++) px[i] = Color.Lerp(a, b, (float)rnd.NextDouble());
+                Color a = Hex("#0b5a44"), b = Hex("#12745a"), line = Hex("#2aa37f"), gold = Hex("#d9b24c");
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        Color c = Color.Lerp(a, b, (float)rnd.NextDouble());
+                        float u = (x + y) % 64, v = ((x - y) % 64 + 64) % 64;
+                        if (u < 2 || v < 2) c = Color.Lerp(c, line, 0.55f);
+                        if ((u < 5 && v < 5)) c = Color.Lerp(c, gold, 0.7f);
+                        int edge = Mathf.Min(Mathf.Min(x, n - 1 - x), Mathf.Min(y, n - 1 - y));
+                        if (edge >= 10 && edge < 14) c = Color.Lerp(c, gold, 0.8f);
+                        px[y * n + x] = c;
+                    }
                 felt.SetPixels(px); felt.Apply(true);
-                felt.wrapMode = TextureWrapMode.Repeat;
+                felt.wrapMode = TextureWrapMode.Clamp; felt.anisoLevel = 8;
             }
             feltMat = NewMat();
             feltMat.color = Color.white;
             feltMat.mainTexture = felt;
-            feltMat.mainTextureScale = new Vector2(6, 6);
-            if (feltMat.HasProperty("_Glossiness")) feltMat.SetFloat("_Glossiness", 0.05f);
+            if (feltMat.HasProperty("_Glossiness")) feltMat.SetFloat("_Glossiness", 0.08f);
             return feltMat;
         }
 
-        /// <summary>Coin materials: [0] metal face, [1] emblem (brighter).</summary>
-        public static Material[] CoinMats(string type)
+        /// <summary>A material that shows a generated texture (carpet and the like).</summary>
+        public static Material Textured(Texture2D tex, Vector2 tiling, float metal, float gloss)
+        {
+            var m = NewMat();
+            m.color = Color.white; m.mainTexture = tex; m.mainTextureScale = tiling;
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", gloss);
+            return m;
+        }
+
+        static Material glass;
+        /// <summary>Clear cabinet glass: nearly invisible head-on, with reflections at a glance.</summary>
+        static Material Glass()
+        {
+            if (glass != null) return glass;
+            glass = NewMat();
+            glass.SetFloat("_Mode", 3f);
+            glass.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+            glass.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            glass.SetInt("_ZWrite", 0);
+            glass.DisableKeyword("_ALPHATEST_ON"); glass.DisableKeyword("_ALPHABLEND_ON");
+            glass.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+            glass.renderQueue = 3000;
+            glass.color = new Color(0.75f, 0.9f, 1f, 0.06f);
+            glass.SetFloat("_Metallic", 0.1f); glass.SetFloat("_Glossiness", 0.96f);
+            return glass;
+        }
+
+        static Texture2D softDot;
+        /// <summary>Soft round sprite for sparks.</summary>
+        public static Texture2D SoftDot()
+        {
+            if (softDot != null) return softDot;
+            const int n = 32;
+            softDot = new Texture2D(n, n, TextureFormat.RGBA32, false);
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float d = Mathf.Sqrt((x - 15.5f) * (x - 15.5f) + (y - 15.5f) * (y - 15.5f)) / 15.5f;
+                    float a = Mathf.Clamp01(1f - d); a *= a;
+                    softDot.SetPixel(x, y, new Color(a, a, a, a));
+                }
+            softDot.Apply(false);
+            return softDot;
+        }
+
+        /// <summary>
+        /// Coin materials by slot. Plain coins are solid metal. Special coins are arcade tokens:
+        /// gold rim and emblem around a glossy enamel centre in the coin's colour.
+        /// </summary>
+        public static Material CoinSlot(string type, string slot)
         {
             var d = Data.Coins[type];
             Color c = Hex(d.col);
             bool plain = d.tag == null || d.tag == "귀금속";
-            var face = Mat(c, plain ? 1f : 0.75f, plain ? 0.8f : 0.7f);
-            var emblem = Mat(Color.Lerp(c, Color.white, 0.55f), 0.9f, 0.85f, plain ? 0f : 0.2f);
-            return new[] { face, emblem };
+            string s = slot.ToLowerInvariant();
+            if (plain)
+            {
+                if (type == "copper") c = Hex("#d07a3c");
+                if (s.Contains("emblem")) return Mat(Color.Lerp(c, Color.white, 0.35f), 1f, 0.9f);
+                if (s.Contains("enamel")) return Mat(c * 0.82f + new Color(0, 0, 0, 1), 1f, 0.62f);
+                return Mat(c, 1f, 0.84f);
+            }
+            if (s.Contains("emblem")) return Mat(Hex("#fff0b8"), 1f, 0.9f, 0.12f);
+            if (s.Contains("enamel")) return Mat(c, 0.15f, 0.93f, 0.1f);
+            return Mat(Hex("#edbf52"), 1f, 0.86f);
         }
 
         /// <summary>The visible coin mesh (Blender model, or a generated disc if the file is missing).</summary>
@@ -157,9 +234,8 @@ namespace CoinPusher
         public static Material[] CoinMatsFor(string type)
         {
             string[] slots; CoinMesh(type, out slots);
-            var cm = CoinMats(type);
             var o = new Material[slots.Length];
-            for (int i = 0; i < o.Length; i++) o[i] = slots[i].ToLowerInvariant().Contains("emblem") ? cm[1] : cm[0];
+            for (int i = 0; i < o.Length; i++) o[i] = CoinSlot(type, slots[i]);
             return o;
         }
 

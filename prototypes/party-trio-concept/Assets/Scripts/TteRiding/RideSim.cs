@@ -9,10 +9,16 @@ namespace PartyTrio.TteRiding
     public sealed class RideConfig
     {
         public float Length = 3000f;
-        public float TimeLimit = 130f;
+        public float TimeLimit = 135f;
         public int Hp = 5;
-        /// <summary>Half road width in lateral units.</summary>
-        public float HalfWidth = 105f;
+        /// <summary>Half road width in lateral units. A narrow mountain road.</summary>
+        public float HalfWidth = 80f;
+        /// <summary>Road distance between surprises (min, extra random).</summary>
+        public float HazardGap = 105f, HazardJitter = 55f;
+        /// <summary>How far ahead (road units) a surprise can first be seen, and when a falling rock lands.</summary>
+        public float SeeAhead = 150f, RockLands = 75f;
+        /// <summary>Seconds lost by taking the wrong branch at a fork.</summary>
+        public float DeadEndTime = 4f;
         /// <summary>0..1, how well the computer riders do their job.</summary>
         public float BotSkill = 0.8f;
         /// <summary>Seconds between pedal beats on flat road and on a climb.</summary>
@@ -23,11 +29,20 @@ namespace PartyTrio.TteRiding
         public float CrashTime = 2.2f;
     }
 
-    /// <summary>A parked or slowly weaving car on the road.</summary>
-    public sealed class RideCar
+    /// <summary>Kinds of surprise on the mountain road.</summary>
+    public enum HazardKind { Rock, Animal, Tree, Mud, Fork }
+
+    /// <summary>
+    /// A surprise on the road at distance S. D is its sideways centre and W its half width (lateral units).
+    /// Rocks fall into their lane shortly before the bike gets there; animals run across;
+    /// a fallen tree blocks one half; mud slows the bike; at a fork only one side leads on (Good is its sign).
+    /// </summary>
+    public sealed class RideHazard
     {
-        public float S, D, V;
-        public bool Hit;
+        public HazardKind Kind;
+        public float S, D, W, Len, V;
+        public int Good;
+        public bool Hit, Passed;
     }
 
     /// <summary>
@@ -38,10 +53,11 @@ namespace PartyTrio.TteRiding
     public sealed class RideSim
     {
         public const int Steer = 0, Power = 1, Mech = 2;
-        static readonly int[] Slopes = { 0, 1, 0, -1, 1, 0, -1, 0, 1, 1, 0, -1 };
+        // mountain road: a long climb, a ridge, then a long way down
+        static readonly int[] Slopes = { 0, 1, 1, 0, 1, -1, 1, 0, -1, -1, 0, -1 };
 
         public readonly RideConfig Cfg;
-        public readonly List<RideCar> Cars = new List<RideCar>();
+        public readonly List<RideHazard> Hazards = new List<RideHazard>();
         readonly List<float> chainAt = new List<float>();
         readonly Random rng;
 
@@ -57,7 +73,7 @@ namespace PartyTrio.TteRiding
         public Action<string> OnEvent;
 
         // per-seat records for the end report
-        public int Crashes;
+        public int Crashes, Dodged, WrongWay;
         public float OffRoad, PowerSum, PowerN, GearOk, GearN, ChainOffTime;
 
         int lastBeat = -1;
@@ -67,8 +83,23 @@ namespace PartyTrio.TteRiding
         {
             Cfg = cfg; Role = role; Hp = cfg.Hp;
             rng = new Random(seed);
-            for (float s = 140; s < cfg.Length - 60; s += 70 + Rnd() * 90)
-                Cars.Add(new RideCar { S = s, D = (Rnd() < .5f ? -1 : 1) * (25 + Rnd() * 55), V = Rnd() < .3f ? (Rnd() - .5f) * 30 : 0 });
+            var kinds = new[] { HazardKind.Rock, HazardKind.Tree, HazardKind.Animal, HazardKind.Mud, HazardKind.Rock, HazardKind.Fork, HazardKind.Animal, HazardKind.Tree };
+            int k = rng.Next(kinds.Length);
+            float hw = cfg.HalfWidth;
+            for (float s = 170; s < cfg.Length - 120; s += cfg.HazardGap + Rnd() * cfg.HazardJitter, k++)
+            {
+                var h = new RideHazard { Kind = kinds[k % kinds.Length], S = s, Len = 8 };
+                int side = Rnd() < .5f ? -1 : 1;
+                switch (h.Kind)
+                {
+                    case HazardKind.Rock: h.D = (Rnd() - .5f) * hw * 1.2f; h.W = 20; break;
+                    case HazardKind.Tree: h.D = side * hw * 0.5f; h.W = hw * 0.5f + 10; h.Len = 6; break;
+                    case HazardKind.Animal: h.D = side * (hw + 30); h.V = -side * (38 + Rnd() * 18); h.W = 13; h.Len = 7; break;
+                    case HazardKind.Mud: h.D = (Rnd() - .5f) * hw * 0.8f; h.W = 34; h.Len = 28; break;
+                    case HazardKind.Fork: h.Good = side; h.D = -side * hw * 0.5f; h.W = hw * 0.5f + 6; h.Len = 10; break;
+                }
+                Hazards.Add(h);
+            }
             chainAt.Add(450 + Rnd() * 200); chainAt.Add(1150 + Rnd() * 300);
             chainAt.Add(1900 + Rnd() * 250); chainAt.Add(2500 + Rnd() * 200);
         }
@@ -76,7 +107,7 @@ namespace PartyTrio.TteRiding
         float Rnd() { return (float)rng.NextDouble(); }
 
         /// <summary>Sideways position of the road centre at distance s (lateral units).</summary>
-        public static float RoadX(float s) { return 150f * MathF.Sin(s / 190f) + 70f * MathF.Sin(s / 77f + 1.3f); }
+        public static float RoadX(float s) { return 190f * MathF.Sin(s / 150f) + 90f * MathF.Sin(s / 61f + 1.3f); }
 
         static float RoadDX(float s) { return (RoadX(s + 1) - RoadX(s - 1)) / 2f; }
 
@@ -142,11 +173,56 @@ namespace PartyTrio.TteRiding
 
         // ---------- step ----------
 
-        void CrashNow(string why)
+        void CrashNow(string why, bool damage = true)
         {
             if (Crash > 0) return;
-            Crash = Cfg.CrashTime; Speed = 0; Hp--;
-            Say(why); Emit("crash");
+            Crash = damage ? Cfg.CrashTime : Cfg.DeadEndTime; Speed = 0;
+            if (damage) Hp--;
+            Say(why); Emit(damage ? "crash" : "deadend");
+        }
+
+        /// <summary>True once a hazard can be seen from the bike (falling rocks show their shadow first).</summary>
+        public bool Seen(RideHazard h) { return h.S - S < Cfg.SeeAhead; }
+
+        /// <summary>0..1 how far a rock has fallen: 1 means it lies on the road.</summary>
+        public float RockFall(RideHazard h)
+        {
+            float a = Cfg.SeeAhead, b = Cfg.RockLands;
+            return Clamp01((a - (h.S - S)) / (a - b));
+        }
+
+        /// <summary>Is the hazard blocking its spot right now?</summary>
+        public bool Blocking(RideHazard h)
+        {
+            if (h.Hit) return false;
+            if (h.Kind == HazardKind.Rock) return RockFall(h) >= 1;
+            if (h.Kind == HazardKind.Animal) return Math.Abs(h.D) < Cfg.HalfWidth + 20;
+            return true;
+        }
+
+        /// <summary>The next surprise ahead of the bike that has not been passed, or null.</summary>
+        public RideHazard Next()
+        {
+            foreach (var h in Hazards) if (!h.Passed && h.S + h.Len > S) return h;
+            return null;
+        }
+
+        static string Name(HazardKind k)
+        {
+            return k == HazardKind.Rock ? "낙석" : k == HazardKind.Animal ? "사슴" : k == HazardKind.Tree ? "쓰러진 나무" : k == HazardKind.Mud ? "진흙" : "갈림길";
+        }
+
+        /// <summary>Short warning text for a hazard, e.g. "낙석! 오른쪽으로".</summary>
+        public string Warn(RideHazard h)
+        {
+            switch (h.Kind)
+            {
+                case HazardKind.Rock: return RockFall(h) < 1 ? "낙석 주의! 그림자를 피하기" : "길에 바위! 피하기";
+                case HazardKind.Animal: return "사슴이 " + (h.V > 0 ? "오른쪽" : "왼쪽") + "으로 건너온다";
+                case HazardKind.Tree: return "나무가 " + (h.D < 0 ? "왼쪽" : "오른쪽") + "을 막았다. " + (h.D < 0 ? "오른쪽" : "왼쪽") + "으로";
+                case HazardKind.Mud: return "진흙탕. 밟으면 느려진다";
+                default: return "갈림길! 모임 장소는 " + (h.Good < 0 ? "왼쪽" : "오른쪽");
+            }
         }
 
         /// <summary>Advances the ride by dt seconds.</summary>
@@ -200,48 +276,69 @@ namespace PartyTrio.TteRiding
             GearN += dt; if (gd == 0) GearOk += dt;
 
             // 조향
+            foreach (var h in Hazards)
+                if (h.Kind == HazardKind.Animal && !h.Hit && h.S - S < 110 && Math.Abs(h.D) < Cfg.HalfWidth + 40)
+                    h.D += h.V * dt;   // the animal starts across once the bike comes near
             float steer;
             if (IsBot(Steer))
             {
-                float target = 0, best = 1e9f;
-                foreach (float L in new[] { -70f, -35f, 0f, 35f, 70f })
+                // the computer steerer only reacts to what it has seen, and a little late at low skill
+                float target = 0, best = 1e9f, look = 55 + skill * 55;
+                for (float L = -60; L <= 60.1f; L += 15)
                 {
-                    float cost = Math.Abs(L - D) * 0.12f + Math.Abs(L) * 0.05f;
-                    foreach (var c in Cars)
+                    float cost = Math.Abs(L - D) * 0.1f + Math.Abs(L) * 0.04f;
+                    foreach (var h in Hazards)
                     {
-                        float ds = c.S - S;
-                        if (!c.Hit && ds > -5 && ds < 120 && Math.Abs(c.D + c.V * ds / Math.Max(Speed, 8) - L) < 52) cost += 160 - ds;
+                        float ds = h.S - S;
+                        if (h.Hit || h.Passed || ds < -h.Len || ds > look) continue;
+                        if (h.Kind == HazardKind.Rock && RockFall(h) < 0.35f) continue;
+                        float hd = h.D;
+                        if (h.Kind == HazardKind.Animal) hd += h.V * Math.Max(0, ds) / Math.Max(Speed, 8);
+                        float need = h.W + 16;
+                        if (h.Kind == HazardKind.Mud) { if (Math.Abs(hd - L) < need) cost += 25; continue; }
+                        if (Math.Abs(hd - L) < need) cost += 200 - ds;
                     }
                     if (cost < best) { best = cost; target = L; }
                 }
                 botSteerNoise += ((Rnd() - .5f) * (1 - skill) * 2.2f - botSteerNoise) * 0.05f;
-                steer = Clamp((target - D) / 28f, -1, 1) + botSteerNoise;
+                steer = Clamp((target - D) / 24f, -1, 1) + botSteerNoise;
             }
             else steer = Clamp(SteerInput, -1, 1);
             SteerNow = steer;
-            D += steer * 150 * dt * (0.35f + Speed / 40f);
-            D += RoadDX(S) * Speed * 0.5f * dt;   // faster means pushed harder to the outside of a bend
+            D += steer * 160 * dt * (0.35f + Speed / 40f);
+            D += RoadDX(S) * Speed * 0.55f * dt;   // faster means pushed harder to the outside of a bend
             bool off = Math.Abs(D) > Cfg.HalfWidth;
             if (off) OffRoad += dt;
-            if (Math.Abs(D) > Cfg.HalfWidth + 45)
+            if (Math.Abs(D) > Cfg.HalfWidth + 35)
             {
+                string why = D > 0 ? "벼랑 쪽 가드레일에 부딪혔다" : "바위 벽에 긁혔다";
                 D = Clamp(D, -Cfg.HalfWidth, Cfg.HalfWidth) * 0.5f;
-                Crashes++; CrashNow("길 밖 담장에 부딪혔다"); CheckEnd(); return;
+                Crashes++; CrashNow(why); CheckEnd(); return;
             }
-            foreach (var c in Cars)
+            bool inMud = false;
+            foreach (var h in Hazards)
             {
-                c.D += c.V * dt;
-                if (Math.Abs(c.D) > 80) c.V = -c.V;
-                if (!c.Hit && Math.Abs(c.S - S) < 9 && Math.Abs(c.D - D) < 30)
+                if (h.Hit || h.Passed) continue;
+                if (S > h.S + h.Len)
                 {
-                    c.Hit = true; Crashes++; CrashNow("차와 부딪혔다"); CheckEnd(); return;
+                    h.Passed = true;
+                    if (h.Kind != HazardKind.Mud) { Dodged++; Emit("dodge"); }
+                    continue;
                 }
+                if (S < h.S - h.Len || Math.Abs(h.D - D) >= h.W + 10 || !Blocking(h)) continue;
+                if (h.Kind == HazardKind.Mud) { inMud = true; continue; }
+                h.Hit = true;
+                if (h.Kind == HazardKind.Fork) { WrongWay++; CrashNow("막다른 길! 되돌아 나왔다", false); CheckEnd(); return; }
+                Crashes++;
+                CrashNow(h.Kind == HazardKind.Rock ? "바위에 부딪혔다" : h.Kind == HazardKind.Animal ? "사슴과 부딪혔다" : "쓰러진 나무에 걸렸다");
+                CheckEnd(); return;
             }
 
             // 속도: only the pedal rhythm (through the gear) makes speed. No brake exists.
             float tv = 9 + 33 * PowerLevel * gearF + (slope == -1 ? 7 : slope == 1 ? -5 : 0);
             if (!ChainOn) tv = slope == -1 ? 14 : 4;
             if (off) tv = Math.Min(tv, 11);
+            if (inMud) tv = Math.Min(tv, 10);
             bool good = PowerLevel > 0.8f && gd == 0 && !off && ChainOn;
             float before = Sync;
             Sync = good ? Sync + dt : 0;
@@ -267,7 +364,7 @@ namespace PartyTrio.TteRiding
             float t = Math.Max(T, 1);
             return new[]
             {
-                Clamp01(1 - Crashes * 0.22f - OffRoad / t * 2),
+                Clamp01(1 - Crashes * 0.2f - WrongWay * 0.15f - OffRoad / t * 2),
                 Clamp01(PowerSum / Math.Max(PowerN, 1) / 0.72f),
                 Clamp01(GearOk / Math.Max(GearN, 1) - ChainOffTime / t),
             };

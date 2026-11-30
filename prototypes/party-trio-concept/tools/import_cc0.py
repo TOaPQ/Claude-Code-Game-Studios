@@ -42,6 +42,11 @@ JOBS = [
     ("car_van", "van", "l", 4.9, "largest", 0),
     ("car_taxi", "taxi", "l", 4.4, None, 0),
     # city (our own night buildings stay: these daytime blocks stretch badly to the lots)
+    # mountain road for 떼라이딩: boulders, a log and roadside rock (the deer is modelled in make_models.py)
+    ("rock", "rock_large", "w", 2.4, None, 0),
+    ("rock_tall", "rock_tall", "h", 6.0, None, 0),
+    ("log", "log", "h", 0.7, None, 0),
+    ("stump", "stump", "h", 0.6, None, 0),
     # trees: the pastel source greens wash out at night, so they are deepened (see SHADE)
     ("tree", "tree_oak", "h", 5.0, None, 0),
     ("tree_pine", "tree_pine_tall", "h", 6.5, None, 0),
@@ -50,7 +55,7 @@ JOBS = [
 
 
 # per-model colour adjustment: (brightness, saturation boost)
-SHADE = {"tree": (0.62, 1.5), "tree_pine": (0.55, 1.5), "tree_fat": (0.6, 1.5)}
+SHADE = {"rock": (0.8, 0.45), "rock_tall": (0.75, 0.45), "tree": (0.62, 1.5), "tree_pine": (0.55, 1.5), "tree_fat": (0.6, 1.5)}
 
 
 def shade(rgb, k):
@@ -132,7 +137,7 @@ def load(path, pose=None):
             hip = a.matrix_world @ b.head
     meshes = []
     for o in list(bpy.context.scene.objects):
-        if o.type != "MESH" or (len(o.material_slots) == 0 and o.name.lower().startswith("ico")):
+        if o.type != "MESH" or o.name.lower().startswith("ico"):   # Icosphere: a helper (bounds or shadow), not art
             continue
         meshes.append(o)
     # freeze every mesh in its rest pose and world transform

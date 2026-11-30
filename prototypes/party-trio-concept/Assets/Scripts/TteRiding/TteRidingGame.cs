@@ -7,7 +7,8 @@ using PartyTrio.Core;
 namespace PartyTrio.TteRiding
 {
     /// <summary>
-    /// 떼라이딩: draws RideSim as a 3D night road with a chase camera.
+    /// 떼라이딩: draws RideSim as a mountain road at dusk with a chase camera: a rock wall on the left,
+    /// a guard rail and a drop to the valley on the right, and surprises on the road.
     /// Riders are fixed seated shapes; cranks, lean and wheels are turned in code.
     /// </summary>
     public class TteRidingGame : MiniGame
@@ -23,11 +24,10 @@ namespace PartyTrio.TteRiding
         static readonly string[] RoleName = { "조향", "동력", "정비" };
         static readonly string[] RoleHex = { "#ff5d73", "#ffc145", "#4de0c1" };
         static readonly string[] RiderModels = { "rider", "rider_b", "rider_c" };
-        static readonly string[] CarModels = { "car", "car_suv", "car_taxi", "car_hatch", "car_van" };
         static readonly string[] TreeModels = { "tree", "tree_pine", "tree_fat" };
         static readonly string[] RoleDesc =
         {
-            "← → 핸들. 브레이크가 없어서 미리 피해야 합니다. 차를 피하고 길 안쪽을 지킵니다.",
+            "← → 핸들. 산길에 낙석, 사슴, 쓰러진 나무, 갈림길이 갑자기 나옵니다. 브레이크가 없으니 핸들로 피합니다.",
             "박자에 맞춰 Space. 맞을수록 빨라집니다. 속도를 줄이려면 페달을 쉬어야 합니다.",
             "↑ ↓ 기어. 오르막 1단, 평지 2단, 내리막 3단. 체인이 빠지면 Space 연타.",
         };
@@ -40,11 +40,11 @@ namespace PartyTrio.TteRiding
         float[] heights;
         Transform bike, trail;
         bool wheelModel;
-        static readonly string[] CarHex = { "#e9e2d0", "#ffc145", "#78c8ff", "#ff8fa3", "#7dff9b" };
         readonly List<Transform> cranks = new List<Transform>();
         readonly List<Transform> wheels = new List<Transform>();
         readonly List<GameObject> marks = new List<GameObject>();
-        readonly List<Transform> carT = new List<Transform>();
+        readonly List<Transform> hazT = new List<Transform>();
+        readonly List<Transform> hazShadow = new List<Transform>();
         Vector3 camPos;
 
         void Start()
@@ -72,7 +72,7 @@ namespace PartyTrio.TteRiding
         void Begin()
         {
             ClearWorld();
-            cranks.Clear(); wheels.Clear(); marks.Clear(); carT.Clear();
+            cranks.Clear(); wheels.Clear(); marks.Clear(); hazT.Clear(); hazShadow.Clear();
             sim = new RideSim(new RideConfig(), role, Random.Range(1, 99999));
             sim.OnEvent = OnSimEvent;
             int n = (int)((sim.Cfg.Length + 240) / 12f) + 2;
@@ -93,6 +93,8 @@ namespace PartyTrio.TteRiding
             else if (e == "chain") Sfx.Beep(140, 0.25f, 0.3f);
             else if (e == "boost") Sfx.Beep(1320, 0.2f, 0.25f);
             else if (e == "fixed") Sfx.Beep(990, 0.12f, 0.25f);
+            else if (e == "deadend") { shake = 0.3f; Sfx.Beep(220, 0.35f, 0.3f); }
+            else if (e == "dodge") Sfx.Beep(1180, 0.05f, 0.12f);
         }
 
         void BuildWorld()
@@ -102,18 +104,22 @@ namespace PartyTrio.TteRiding
             float hw = cfg.HalfWidth;
             var rng = new System.Random(5);
             int idx = 0;
+            float lowest = 0;
+            Color rock = Prim.Hex("#4b4450"), cliff = Prim.Hex("#3a3442"), rail = Prim.Hex("#d9dcec");
             for (float s = -24; s < cfg.Length + 200; s += 12, idx++)
             {
                 Vector3 a = Pos(s, 0), b = Pos(s + 12, 0);
+                lowest = Mathf.Min(lowest, a.y);
                 int slope = s < 0 || s >= cfg.Length ? 0 : sim.SlopeAt(s);
-                Color rc = slope > 0 ? Prim.Hex("#33202e") : slope < 0 ? Prim.Hex("#1c2748") : Prim.Hex("#1a1f33");
+                Color rc = slope > 0 ? Prim.Hex("#2e2630") : slope < 0 ? Prim.Hex("#232838") : Prim.Hex("#25252f");
                 var seg = Look.Skin(Prim.Box(root, "road", Vector3.zero, Vector3.one, rc), rc, Look.Asphalt, 5, 6).transform;
                 Prim.Stretch(seg, a + Vector3.down * 0.1f, b + Vector3.down * 0.1f, 1f);
-                seg.localScale = new Vector3(hw * 2 * Side, 0.2f, seg.localScale.z + 0.05f);
-                Prim.Stretch(Prim.Box(root, "edgeL", Vector3.zero, Vector3.one, Prim.Hex("#ff5db1"), 2f).transform, Pos(s, -hw) + Vector3.up * 0.1f, Pos(s + 12, -hw) + Vector3.up * 0.1f, 0.18f);
-                Prim.Stretch(Prim.Box(root, "edgeR", Vector3.zero, Vector3.one, Prim.Hex("#39d5ff"), 2f).transform, Pos(s, hw) + Vector3.up * 0.1f, Pos(s + 12, hw) + Vector3.up * 0.1f, 0.18f);
+                seg.localScale = new Vector3((hw + 30) * 2 * Side, 0.2f, seg.localScale.z + 0.05f);
+                // white edge lines and a dashed yellow centre line, as on a mountain road
+                Prim.Stretch(Prim.Box(root, "edgeL", Vector3.zero, Vector3.one, new Color(0.85f, 0.86f, 0.9f), 0.3f).transform, Pos(s, -hw) + Vector3.up * 0.02f, Pos(s + 12, -hw) + Vector3.up * 0.02f, 0.1f);
+                Prim.Stretch(Prim.Box(root, "edgeR", Vector3.zero, Vector3.one, new Color(0.85f, 0.86f, 0.9f), 0.3f).transform, Pos(s, hw) + Vector3.up * 0.02f, Pos(s + 12, hw) + Vector3.up * 0.02f, 0.1f);
                 if (idx % 2 == 0)
-                    Prim.Stretch(Prim.Box(root, "dash", Vector3.zero, Vector3.one, new Color(0.8f, 0.8f, 0.85f), 0.4f).transform, a + Vector3.up * 0.02f, Vector3.Lerp(a, b, 0.5f) + Vector3.up * 0.02f, 0.12f);
+                    Prim.Stretch(Prim.Box(root, "dash", Vector3.zero, Vector3.one, Prim.Hex("#ffc145"), 0.4f).transform, a + Vector3.up * 0.02f, Vector3.Lerp(a, b, 0.5f) + Vector3.up * 0.02f, 0.12f);
                 if (slope != 0 && idx % 3 == 0)
                 {
                     // chevrons on the road: red points uphill, blue points downhill
@@ -122,38 +128,47 @@ namespace PartyTrio.TteRiding
                     Prim.Stretch(Prim.Box(root, "chev", Vector3.zero, Vector3.one, cc, 1f).transform, Pos(s + 6, -26) + Vector3.up * 0.03f, tip, 0.14f);
                     Prim.Stretch(Prim.Box(root, "chev", Vector3.zero, Vector3.one, cc, 1f).transform, Pos(s + 6, 26) + Vector3.up * 0.03f, tip, 0.14f);
                 }
+                Vector3 dir = b - a;
+                Quaternion along = Quaternion.LookRotation(dir);
+                Vector3 outR = Vector3.Cross(Vector3.up, dir.normalized).normalized;   // towards the valley (+d)
+                float segLen = dir.magnitude + 0.1f;
+                // left: a rock wall rising from the verge
+                Vector3 wallFoot = Vector3.Lerp(Pos(s, -hw - 34), Pos(s + 12, -hw - 34), 0.5f);
+                float wh = 7 + (float)rng.NextDouble() * 5;
+                var wall = Look.Skin(Prim.Box(root, "wall", wallFoot - outR * 2.5f + Vector3.up * (wh / 2 - 0.5f), new Vector3(5f, wh, segLen), rock), rock, Look.Concrete, 1, wh / 4).transform;
+                wall.rotation = along;
+                if (idx % 5 == 0)
+                    Models.Spawn(root, "rock_tall", wallFoot - outR * 1.2f + Vector3.down * 0.5f, Color.white, idx * 61f);
+                if (idx % 4 == 1)
+                    Models.Spawn(root, "tree_pine", wallFoot - outR * (4 + (float)rng.NextDouble() * 4) + Vector3.up * (wh - 1.5f), Color.white, idx * 37f);
+                // right: guard rail on posts, then the slope down to the valley
+                Vector3 railA = Pos(s, hw + 34) + Vector3.up * 0.75f, railB = Pos(s + 12, hw + 34) + Vector3.up * 0.75f;
+                Prim.Stretch(Prim.Box(root, "rail", Vector3.zero, Vector3.one, rail, 0.2f).transform, railA, railB, 0.12f);
+                if (idx % 2 == 0)
+                    Prim.Box(root, "post", Pos(s, hw + 34) + Vector3.up * 0.4f, new Vector3(0.12f, 0.8f, 0.12f), Prim.Hex("#8a90ad"));
+                if (idx % 6 == 0)
+                    Prim.Box(root, "reflector", railA + Vector3.up * 0.12f, new Vector3(0.1f, 0.12f, 0.06f), Prim.Hex("#ff8a3d"), 1.5f);
+                Vector3 edgeR = Vector3.Lerp(Pos(s, hw + 36), Pos(s + 12, hw + 36), 0.5f);
+                var drop = Look.Skin(Prim.Box(root, "drop", Vector3.zero, new Vector3(34f, 1f, segLen), cliff), cliff, Look.Concrete, 6, 1).transform;
+                drop.rotation = along * Quaternion.Euler(0, 0, -38f);
+                drop.position = edgeR + drop.right * 17f + Vector3.down * 0.6f;
                 if (idx % 3 == 0)
-                    for (int side = -1; side <= 1; side += 2)
-                    {
-                        float h = 7 + (float)rng.NextDouble() * 20, w = 6 + (float)rng.NextDouble() * 5;
-                        float d = side * (hw + 150 + (float)rng.NextDouble() * 110);
-                        Vector3 p = Pos(s, d);
-                        var bm = Models.Spawn(root, idx % 2 == 0 ? "building_a" : "building_b", new Vector3(p.x, p.y - 4, p.z), Color.white, side > 0 ? 0f : 180f);
-                        if (bm != null) { bm.transform.localScale = new Vector3(w, h + 4, 9); continue; }
-                        Prim.Box(root, "bldg", new Vector3(p.x, p.y + h / 2 - 2, p.z), new Vector3(w, h + 4, 9), Prim.Hex("#121627"));
-                        Color wc = rng.NextDouble() > 0.5 ? Prim.Hex("#ffcd78") : Prim.Hex("#78c8ff");
-                        Prim.Box(root, "lit", new Vector3(p.x - side * (w / 2 + 0.03f), p.y + h * (0.3f + 0.5f * (float)rng.NextDouble()), p.z), new Vector3(0.06f, 1.4f, 5.5f), wc, 1f);
-                    }
-            }
-            // pavements, street lamps and trees along both kerbs (lamps and trees are skipped when the models are missing)
-            idx = 0;
-            Color pave = Prim.Hex("#3b4163");
-            for (float s = -24; s < cfg.Length + 200; s += 12, idx++)
-                for (int side = -1; side <= 1; side += 2)
                 {
-                    var walk = Look.Skin(Prim.Box(root, "pavement", Vector3.zero, Vector3.one, pave), pave, Look.Tiles, 1, 2).transform;
-                    Prim.Stretch(walk, Pos(s, side * (hw + 62)) + Vector3.up * 0.02f, Pos(s + 12, side * (hw + 62)) + Vector3.up * 0.02f, 1f);
-                    walk.localScale = new Vector3(6f, 0.3f, walk.localScale.z + 0.05f);
-                    if (s < 0 || s > cfg.Length + 100) continue;
-                    Quaternion along = Quaternion.LookRotation(Pos(s + 6, 0) - Pos(s - 6, 0));
-                    if (idx % 4 == (side > 0 ? 0 : 2))
-                    {
-                        var lamp = Models.Spawn(root, "lamp", Pos(s, side * (hw + 25)), Color.white);
-                        if (lamp != null) lamp.transform.rotation = along * Quaternion.Euler(0, side > 0 ? 180 : 0, 0);
-                    }
-                    else if (idx % 4 == (side > 0 ? 2 : 0))
-                        Models.Spawn(root, TreeModels[idx % TreeModels.Length], Pos(s, side * (hw + 60)), Color.white, idx * 47f);
+                    float far = 6 + (float)rng.NextDouble() * 22;
+                    Vector3 tp = edgeR + outR * far + Vector3.down * (far * Mathf.Tan(38 * Mathf.Deg2Rad) + 0.5f);
+                    Models.Spawn(root, TreeModels[idx % TreeModels.Length], tp, Color.white, idx * 47f);
                 }
+            }
+            // the valley floor far below, and a ring of far peaks
+            Look.Skin(Prim.Box(root, "valley", new Vector3(0, lowest - 26, cfg.Length * Fwd / 2), new Vector3(1400, 1, cfg.Length * Fwd + 900), Prim.Hex("#1b2430")), Prim.Hex("#1b2430"), Look.Concrete, 60, 60);
+            for (int i = 0; i < 26; i++)
+            {
+                float t = i / 26f, z = -150 + t * (cfg.Length * Fwd + 350), side = i % 2 == 0 ? 1 : -1;
+                float x = RideSim.RoadX(z / Fwd) * Curve + side * (180 + (float)rng.NextDouble() * 160);
+                float hgt = 90 + (float)rng.NextDouble() * 120, wid = hgt * (1.1f + (float)rng.NextDouble() * 0.6f);
+                var m = Models.Spawn(root, "mountain", new Vector3(x, lowest - 30, z), Color.white, i * 33f);
+                if (m != null) m.transform.localScale = new Vector3(wid, hgt, wid);
+            }
             // finish line
             for (int i = 0; i < 10; i++)
                 Prim.Box(root, "finish", Pos(cfg.Length, (i - 4.5f) * hw * 0.2f) + Vector3.up * 0.04f, new Vector3(hw * 0.2f * Side, 0.05f, 1.2f), i % 2 == 0 ? Color.white : Prim.Hex("#222222"), i % 2 == 0 ? 0.8f : 0f);
@@ -162,16 +177,62 @@ namespace PartyTrio.TteRiding
             Prim.Box(root, "gateR", gateR + Vector3.up * 3, new Vector3(0.4f, 6, 0.4f), Hud.Good, 1.5f);
             Prim.Box(root, "gateTop", (gateL + gateR) / 2 + Vector3.up * 6, new Vector3(hw * 2 * Side + 0.4f, 0.5f, 0.4f), Hud.Good, 1.5f);
 
-            foreach (var c in sim.Cars)
+            // surprises on the road
+            foreach (var h in sim.Hazards)
             {
-                var t = new GameObject("car").transform;
+                var t = new GameObject("hazard").transform;
                 t.SetParent(root, false);
-                carT.Add(t);
-                if (Models.Spawn(t, CarModels[carT.Count % CarModels.Length], Vector3.zero, Prim.Hex(CarHex[carT.Count % CarHex.Length])) != null) continue;
-                Prim.Box(t, "body", new Vector3(0, 0.6f, 0), new Vector3(1.9f, 0.9f, 4.2f), Prim.Hex("#e9e2d0"));
-                Prim.Box(t, "cabin", new Vector3(0, 1.3f, 0.2f), new Vector3(1.6f, 0.7f, 2.0f), Prim.Hex("#2a3350"));
-                Prim.Box(t, "tailL", new Vector3(-0.6f, 0.7f, -2.11f), new Vector3(0.45f, 0.2f, 0.05f), Prim.Hex("#ff5d73"), 2.5f);
-                Prim.Box(t, "tailR", new Vector3(0.6f, 0.7f, -2.11f), new Vector3(0.45f, 0.2f, 0.05f), Prim.Hex("#ff5d73"), 2.5f);
+                hazT.Add(t);
+                Transform shadow = null;
+                switch (h.Kind)
+                {
+                    case HazardKind.Rock:
+                        if (Models.Spawn(t, "rock", Vector3.zero, Color.white) == null)
+                            Prim.Ball(t, "rock", new Vector3(0, 0.7f, 0), 1.6f, Prim.Hex("#6a6270"));
+                        shadow = Prim.Cyl(root, "rockShadow", Vector3.zero, 1f, 0.03f, new Color(0.05f, 0.04f, 0.08f)).transform;
+                        break;
+                    case HazardKind.Animal:
+                        if (Models.Spawn(t, "deer", Vector3.zero, Color.white, h.V > 0 ? 90f : -90f) == null)
+                            Prim.Box(t, "deer", new Vector3(0, 0.9f, 0), new Vector3(1.4f, 0.9f, 0.5f), Prim.Hex("#a8683a"));
+                        break;
+                    case HazardKind.Tree:
+                    {
+                        // a pine lying across its half of the road, roots at the verge
+                        float side = Mathf.Sign(h.D);
+                        var pine = Models.Spawn(t, "tree_pine", new Vector3(side * (h.W * 2 - 14) * Side * 0.5f, 0.6f, 0), Color.white);
+                        if (pine != null) pine.transform.localRotation = Quaternion.Euler(0, 0, side * 90f);
+                        else Prim.Box(t, "trunk", new Vector3(0, 0.5f, 0), new Vector3(h.W * 2 * Side, 0.6f, 0.6f), Prim.Hex("#5a4630"));
+                        Models.Spawn(t, "stump", new Vector3(side * (h.W * Side + 0.6f), 0, 0.6f), Color.white);
+                        break;
+                    }
+                    case HazardKind.Mud:
+                        Prim.Cyl(t, "mud", new Vector3(0, 0.03f, 0), 1f, 0.04f, Prim.Hex("#3b2a1c")).transform.localScale = new Vector3(h.W * 2 * Side, 0.04f, h.Len * 2 * Fwd);
+                        Prim.Cyl(t, "mudShine", new Vector3(0.3f, 0.05f, 0.4f), 1f, 0.02f, Prim.Hex("#5b4636"), 0.2f).transform.localScale = new Vector3(h.W * Side, 0.02f, h.Len * Fwd);
+                        break;
+                    case HazardKind.Fork:
+                    {
+                        // the wrong branch is closed with a striped barrier; a sign ahead points the right way
+                        float bw = h.W * 2 * Side;
+                        for (int k = 0; k < 6; k++)
+                            Prim.Box(t, "bar", new Vector3((k - 2.5f) * bw / 6, 0.9f, 0), new Vector3(bw / 6 - 0.02f, 0.35f, 0.15f), k % 2 == 0 ? Prim.Hex("#ff5d73") : Prim.Hex("#f4f4f8"), 0.6f);
+                        for (int k = -1; k <= 1; k += 2)
+                            Prim.Box(t, "leg", new Vector3(k * bw * 0.45f, 0.45f, 0), new Vector3(0.12f, 0.9f, 0.12f), Prim.Hex("#8a90ad"));
+                        Prim.Box(t, "rocks", new Vector3(0, 0.3f, 1.2f), new Vector3(bw, 0.6f, 1.6f), Prim.Hex("#4b4450"));
+                        var sign = new GameObject("sign").transform;
+                        sign.SetParent(root, false);
+                        sign.position = Pos(h.S - 55, 0);
+                        sign.rotation = Quaternion.LookRotation(Pos(h.S - 49, 0) - Pos(h.S - 61, 0));
+                        Prim.Box(sign, "pole", new Vector3(0, 1.2f, 0), new Vector3(0.12f, 2.4f, 0.12f), Prim.Hex("#8a90ad"));
+                        Prim.Box(sign, "board", new Vector3(0, 2.5f, 0), new Vector3(2.2f, 0.8f, 0.08f), Prim.Hex("#1f7a4a"));
+                        Prim.Box(sign, "arrow", new Vector3(h.Good * 0.45f, 2.5f, -0.06f), new Vector3(1.0f, 0.18f, 0.02f), Color.white, 0.6f);
+                        Prim.Box(sign, "head", new Vector3(h.Good * 0.9f, 2.5f, -0.06f), new Vector3(0.22f, 0.42f, 0.02f), Color.white, 0.6f);
+                        // the open branch: a rock island splits the road
+                        var island = Prim.Box(root, "island", Pos(h.S + 6, -h.Good * 4) + Vector3.up * 0.4f, new Vector3(1.2f, 0.8f, 6f), Prim.Hex("#4b4450")).transform;
+                        island.rotation = Quaternion.LookRotation(Pos(h.S + 12, 0) - Pos(h.S, 0));
+                        break;
+                    }
+                }
+                hazShadow.Add(shadow);
             }
 
             bike = new GameObject("bike").transform;
@@ -258,11 +319,40 @@ namespace PartyTrio.TteRiding
 
         void Draw()
         {
-            for (int i = 0; i < carT.Count; i++)
+            for (int i = 0; i < hazT.Count; i++)
             {
-                var c = sim.Cars[i];
-                carT[i].position = Pos(c.S, c.D);
-                carT[i].rotation = Quaternion.LookRotation(Pos(c.S + 6, c.D) - Pos(c.S - 6, c.D)) * (c.Hit ? Quaternion.Euler(0, 35, 8) : Quaternion.identity);
+                var h = sim.Hazards[i];
+                var t = hazT[i];
+                bool near = h.S - sim.S < 260 && sim.S - h.S < 40;
+                t.gameObject.SetActive(near);
+                if (!near) { if (hazShadow[i] != null) hazShadow[i].gameObject.SetActive(false); continue; }
+                Quaternion along = Quaternion.LookRotation(Pos(h.S + 6, h.D) - Pos(h.S - 6, h.D));
+                Vector3 at = Pos(h.S, h.D);
+                if (h.Kind == HazardKind.Rock)
+                {
+                    // the rock falls from above into its lane; its shadow on the road grows as it comes
+                    float f = sim.RockFall(h);
+                    bool falling = sim.Seen(h) && f < 1;
+                    t.gameObject.SetActive(sim.Seen(h));
+                    t.position = at + Vector3.up * ((1 - f) * (1 - f) * 18f) + (h.Hit ? Vector3.right * Mathf.Sign(h.D + 0.01f) * 2f : Vector3.zero);
+                    t.rotation = along * Quaternion.Euler(f * 220f, h.S * 13f, 0);
+                    var sh = hazShadow[i];
+                    sh.gameObject.SetActive(falling);
+                    sh.position = at + Vector3.up * 0.04f;
+                    float r = 0.6f + f * 1.8f;
+                    sh.localScale = new Vector3(r, 0.03f, r);
+                }
+                else if (h.Kind == HazardKind.Animal)
+                {
+                    float bob = Mathf.Abs(Mathf.Sin(Time.time * 9f + i)) * 0.25f;
+                    t.position = at + Vector3.up * bob;
+                    t.rotation = along * (h.Hit ? Quaternion.Euler(0, 0, 80) : Quaternion.identity);
+                }
+                else
+                {
+                    t.position = at;
+                    t.rotation = along;
+                }
             }
             Vector3 p = Pos(sim.S, sim.D), ahead = Pos(sim.S + 9, sim.D + sim.SteerNow * 6);
             Vector3 fwd = (ahead - p).normalized;
@@ -330,9 +420,17 @@ namespace PartyTrio.TteRiding
             float px = w - 440;
             if (r == RideSim.Steer)
             {
-                todo = Mathf.Abs(sim.D) > cfg.HalfWidth ? "길 안쪽으로 돌아가기!" : "← → 로 차를 피하기. 멈출 수 없으니 미리";
+                todo = Mathf.Abs(sim.D) > cfg.HalfWidth ? "길 안쪽으로 돌아가기!" : "← → 로 피하기. 멈출 수 없으니 미리";
                 Hud.Rect(px, y0 + 40, 360, 14, dark);
                 float k = cfg.HalfWidth / (cfg.HalfWidth + 40);
+                // where the next surprise blocks the road, on the same scale as my position
+                var bh = sim.Next();
+                if (bh != null && sim.Seen(bh) && bh.Kind != HazardKind.Mud && !(bh.Kind == HazardKind.Rock && sim.RockFall(bh) < 0.3f))
+                {
+                    float hd = bh.D, hwid = bh.W;
+                    float lo = Mathf.Clamp((hd - hwid) / (cfg.HalfWidth + 40), -1, 1), hi = Mathf.Clamp((hd + hwid) / (cfg.HalfWidth + 40), -1, 1);
+                    Hud.Rect(px + 180 + lo * 176, y0 + 40, Mathf.Max(4, (hi - lo) * 176), 14, new Color(1f, 0.36f, 0.45f, 0.8f));
+                }
                 Hud.Rect(px + 180 - k * 176, y0 + 36, 2, 22, Prim.Hex("#ff5db1"));
                 Hud.Rect(px + 180 + k * 176, y0 + 36, 2, 22, Prim.Hex("#39d5ff"));
                 Hud.Rect(px + 180 + Mathf.Clamp(sim.D / (cfg.HalfWidth + 40), -1, 1) * 176 - 4, y0 + 34, 8, 26, Hud.Ink);
@@ -368,6 +466,16 @@ namespace PartyTrio.TteRiding
             Hud.Text("내 자리: " + RoleName[r] + "  ·  지금 할 일", 36, y0 + 8, 400, 20, 13, Hud.Dim);
             Hud.Text(todo, 36, y0 + 30, px - 60, 36, 24, Hud.Ink, TextAnchor.MiddleLeft, true);
             Hud.Text("속도 " + Mathf.RoundToInt(sim.Speed * 1.2f) + " km/h   ·   1~3 자리 바꾸기   ·   P 일시정지   ·   R 다시", 36, y0 + 72, 600, 20, 12, Hud.Dim);
+            // the next surprise, as soon as it can be seen: what it is and how far
+            var nh = sim.Next();
+            if (nh != null && sim.Seen(nh) && sim.MsgT <= 0 && phase == Phase.Play)
+            {
+                float dist = Mathf.Max(0, (nh.S - sim.S) * Fwd);
+                Color wc = dist < 12 ? Hud.Bad : Hud.Warn;
+                Hud.Card(w / 2 - 280, 112, 560, 54, Hud.Panel, wc);
+                Hud.Text(sim.Warn(nh), w / 2 - 262, 112, 420, 54, 22, wc, TextAnchor.MiddleLeft, true);
+                Hud.Text(Mathf.RoundToInt(dist) + "m", w / 2 + 160, 112, 100, 54, 24, Hud.Ink, TextAnchor.MiddleRight, true);
+            }
             if (sim.MsgT > 0)
             {
                 Hud.Rect(w / 2 - 260, 130, 520, 46, Hud.Panel);
@@ -380,7 +488,7 @@ namespace PartyTrio.TteRiding
                 float[] sc = sim.Scores();
                 string[] det =
                 {
-                    "충돌 " + sim.Crashes + "번, 길 밖 " + sim.OffRoad.ToString("0.0") + "초",
+                    "피함 " + sim.Dodged + ", 충돌 " + sim.Crashes + ", 막다른 길 " + sim.WrongWay + ", 길 밖 " + sim.OffRoad.ToString("0.0") + "초",
                     "평균 박자 힘 " + Mathf.RoundToInt(sim.PowerSum / Mathf.Max(sim.PowerN, 1) * 100) + "%",
                     "기어 맞춘 시간 " + Mathf.RoundToInt(sim.GearOk / Mathf.Max(sim.GearN, 1) * 100) + "%, 체인 빠진 채 " + sim.ChainOffTime.ToString("0.0") + "초",
                 };
@@ -401,7 +509,7 @@ namespace PartyTrio.TteRiding
             Hud.Rect(x, y, 760, 560, Hud.Panel);
             Hud.Rect(x + 16, y, 760 - 32, 5, Hud.Warn);
             Hud.Text("떼라이딩", x, y + 22, 760, 50, 38, Hud.Warn, TextAnchor.MiddleCenter, true);
-            Hud.Text("3인용 자전거 한 대로 모임 장소까지 갑니다. 한 자리를 고르면 나머지 두 자리는 컴퓨터가 탑니다. 달리는 중에도 1~3 키로 자리를 바꿀 수 있습니다.",
+            Hud.Text("3인용 자전거 한 대로 산길을 넘어 모임 장소까지 갑니다. 낙석, 사슴, 쓰러진 나무, 진흙, 갈림길이 갑자기 나옵니다. 한 자리를 고르면 나머지 두 자리는 컴퓨터가 탑니다. 1~3 키로 자리를 바꿀 수 있습니다.",
                 x + 40, y + 84, 680, 60, 17, Hud.Ink);
             for (int i = 0; i < 3; i++)
             {

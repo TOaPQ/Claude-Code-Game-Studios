@@ -25,6 +25,9 @@ whose NOTICE lists each pack and where its CC0 licence was verified. No attribut
 | rider_c | mini_male_e | Kenney, Mini Characters 1.0 | CC0 1.0 |
 | car, car_suv, car_hatch, car_van, car_taxi | sedan, suv, hatchback_sports, van, taxi | Kenney, Car Kit (https://kenney.nl/assets/car-kit) | CC0 1.0 |
 | tree, tree_pine, tree_fat | tree_oak, tree_pine_tall, tree_fat | Quaternius via Poly Pizza (https://poly.pizza/u/Quaternius), per the package NOTICE | CC0 1.0 |
+| rock, rock_tall, log, stump | rock_large, rock_tall, log, stump | Kenney Nature Kit or Quaternius, per the package NOTICE (its index does not say which pack) | CC0 1.0 |
 
 Changes made: posed (idle or drive animation baked in), palette texture baked to flat colours, shirt or body colour
 turned into the runtime tint, rescaled, tree greens deepened.
+
+Own models added for the mountain road (tools/make_models.py): deer (galloping, antlers) and mountain (jagged cone with a snow cap).

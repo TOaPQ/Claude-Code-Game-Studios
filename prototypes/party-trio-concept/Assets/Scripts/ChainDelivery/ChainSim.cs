@@ -55,6 +55,8 @@ namespace PartyTrio.ChainDelivery
         public float AutoCap = 0.55f;
         /// <summary>How hard computer drones chase their place, and how much of the leader's thrust they copy at once (0 to 1).</summary>
         public float BotGain = 1.0f, BotAhead = 0.5f;
+        /// <summary>Fastest computer drones climb or dive (m/s). A leader that climbs or dives faster leaves them behind and tips the tray.</summary>
+        public float BotClimb = 4.5f;
         public float DroneDamp = 0.975f;
         public float DeadDamp = 0.995f;
         public float TrayDamp = 0.99f;
@@ -350,7 +352,9 @@ namespace PartyTrio.ChainDelivery
             bool stopHere = w.Wait != null && !w.Wait(T);
             // cruise through plain waypoints by aiming a little past them; brake only where the route waits
             float aimX = stopHere ? to.X : to.X + 3f;
-            var pd = new Vector3(Clamp(aimX / 5f - v.X * 0.12f), Clamp(to.Y / 2.5f - v.Y * 0.2f), Clamp(to.Z / 2f - v.Z * 0.3f));
+            // climbs and dives at most at half the computer drones' climb speed, so they keep up and the tray stays level
+            float vy = Math.Max(-Cfg.BotClimb * 0.5f, Math.Min(Cfg.BotClimb * 0.5f, to.Y * 0.8f));
+            var pd = new Vector3(Clamp(aimX / 5f - v.X * 0.12f), Clamp((vy - v.Y) * 0.5f / Cfg.AutoCap), Clamp(to.Z / 2f - v.Z * 0.3f));
             d.Input = pd * Cfg.AutoCap - WindAt(d.P.X) / Cfg.Thrust;
             bool near = Math.Abs(to.X) < (w.Wait == null ? 2.5f : 1.2f) && Math.Abs(to.Y) < 1.6f;
             if (near && !stopHere && autoIndex < route.Count - 1) autoIndex++;
@@ -373,7 +377,10 @@ namespace PartyTrio.ChainDelivery
             Vector3 to = origin + slot[i] - d.P, rv = Vel(d) - lv;
             // they chase the leader's place rather than copy its keys, so a sudden move leaves them a beat behind and the tray tilts
             float g = Cfg.BotGain, k = Cfg.BotGain * 0.3f;
-            d.Input = ff * Cfg.BotAhead + new Vector3(Clamp(to.X * g - rv.X * k), Clamp(to.Y * g - rv.Y * k), Clamp(to.Z * g - rv.Z * k));
+            // height is matched by climb speed, and that speed is capped: careful teammates, not a rigid frame
+            float vy = Math.Max(-Cfg.BotClimb, Math.Min(Cfg.BotClimb, to.Y * 2f + lv.Y));
+            float iy = (vy - Vel(d).Y) * 0.5f;
+            d.Input = new Vector3(ff.X * Cfg.BotAhead + Clamp(to.X * g - rv.X * k), Clamp(iy), ff.Z * Cfg.BotAhead + Clamp(to.Z * g - rv.Z * k));
         }
 
         static float Clamp(float v) { return v < -1 ? -1 : v > 1 ? 1 : v; }

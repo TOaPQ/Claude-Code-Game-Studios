@@ -48,25 +48,33 @@ static class Program
         var idle = new ChainSim(new ChainConfig(), 3);
         for (int i = 0; i < 600; i++) idle.Step();
         Check(idle.Cargo.P.Y < 1.5f && !idle.Dropped, "chain: untouched tray stays put with the cargo on it");
-        // everyone lifts together and lets go: the tray hovers level and keeps the cargo
+        // two people lift together with short taps and let go: the tray hovers level and keeps the cargo
         var hover = new ChainSim(new ChainConfig(), 3) { TwoPlayer = true };
-        for (int i = 0; i < 1200; i++)
+        for (int i = 0; i < 1800; i++)
         {
-            var inp = i < 150 ? V(0, 1, 0) : V(0, 0, 0);
+            var inp = i < 720 && i % 60 < 24 ? V(0, 1, 0) : V(0, 0, 0);
             hover.Drones[0].Input = inp; hover.Drones[1].Input = inp;
             hover.Step();
         }
         float sink = Math.Abs(hover.Drones[0].P.Y - hover.Drones[0].Prev.Y) / hover.Cfg.Step;
         Check(!hover.Dropped && hover.TrayC.Y > 3f && hover.Tilt < 3f && sink < 0.3f, "chain: lifted tray hovers level with keys released (height " + hover.TrayC.Y.ToString("0.0") + "m, tilt " + hover.Tilt.ToString("0.0") + " deg, drift " + sink.ToString("0.00") + "m/s)");
+        // alone with computer teammates: taps lift the tray safely, holding Space too long leaves them behind and tips it
+        var taps = new ChainSim(new ChainConfig(), 3);
+        for (int i = 0; i < 1800 && !taps.Finished; i++) { taps.Drones[0].Input = i < 720 && i % 60 < 24 ? V(0, 1, 0) : V(0, 0, 0); taps.Step(); }
+        Check(!taps.Dropped && taps.TrayC.Y > 3f, "chain: alone, tapping Space lifts the tray with the cargo on (height " + taps.TrayC.Y.ToString("0.0") + "m)");
+        var rush = new ChainSim(new ChainConfig(), 3);
+        for (int i = 0; i < 1800 && !rush.Finished; i++) { rush.Drones[0].Input = i < 720 ? (i % 60 < 24 ? V(0, 1, 0) : V(0, 0, 0)) : i < 864 ? V(0, 1, 0) : V(0, 0, 0); rush.Step(); }
+        Check(rush.Dropped, "chain: alone, holding Space for 1.2 s outruns the computer drones and tips the cargo off");
         // one drone climbs away from the others: the tray tilts and the cargo slides off
         var tip = new ChainSim(new ChainConfig(), 3) { TwoPlayer = true };
         float tipAt = -1;
-        for (int i = 0; i < 1800 && !tip.Finished; i++)
+        for (int i = 0; i < 2400 && !tip.Finished; i++)
         {
-            tip.Drones[0].Input = i < 150 ? V(0, 1, 0) : i < 400 ? V(0, 0, 0) : V(0, 1, 0);
-            tip.Drones[1].Input = i < 150 ? V(0, 1, 0) : V(0, 0, 0);
+            var lift = i < 720 && i % 60 < 24 ? V(0, 1, 0) : V(0, 0, 0);
+            tip.Drones[0].Input = i < 900 ? lift : V(0, 1, 0);
+            tip.Drones[1].Input = lift;
             tip.Step();
-            if (tip.Dropped && tipAt < 0) tipAt = (i - 400) * tip.Cfg.Step;
+            if (tip.Dropped && tipAt < 0) tipAt = (i - 900) * tip.Cfg.Step;
         }
         Check(tip.Dropped && tip.Finished && !tip.Won, "chain: one drone climbing alone tips the cargo off (after " + tipAt.ToString("0.0") + "s)");
         // one drone flies off sideways: the tray is dragged and pulls the next drone with it

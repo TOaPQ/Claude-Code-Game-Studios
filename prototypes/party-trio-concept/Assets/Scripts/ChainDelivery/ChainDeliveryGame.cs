@@ -246,7 +246,7 @@ namespace PartyTrio.ChainDelivery
             Sfx.Beep(sim.Won ? 1040 : 120, 0.5f, 0.4f);
             if (sim.Won)
             {
-                string key = "chain_best_" + droneCount;
+                string key = "tray_best_" + droneCount;
                 float best = PlayerPrefs.GetFloat(key, 0);
                 if (best <= 0 || sim.T < best) PlayerPrefs.SetFloat(key, sim.T);
             }
@@ -381,7 +381,7 @@ namespace PartyTrio.ChainDelivery
                 var rows = new List<string> { "드론 · 누가 · 감전된 횟수" };
                 for (int i = 0; i < sim.Drones.Count; i++)
                     rows.Add((i + 1) + "번 · " + (i == 0 ? "나" : (i == 1 && twoPlayer) ? "2P" : "컴퓨터") + " · " + sim.Drones[i].Zaps + "번");
-                float best = PlayerPrefs.GetFloat("chain_best_" + droneCount, 0);
+                float best = PlayerPrefs.GetFloat("tray_best_" + droneCount, 0);
                 string sub = sim.Won
                     ? "걸린 시간 " + sim.T.ToString("0.0") + "초" + (best > 0 ? " (최고 기록 " + best.ToString("0.0") + "초)" : "") + ", 짐 상태 " + sim.CargoHp + "/" + cfg.CargoHp
                     : sim.Dropped ? "착륙장까지 " + Mathf.Max(0, Mathf.RoundToInt(cfg.Goal - sim.Far)) + "m 남기고 짐이 판에서 미끄러져 떨어졌습니다."
@@ -398,7 +398,7 @@ namespace PartyTrio.ChainDelivery
             Hud.Rect(x, y, 720, 520, Hud.Panel);
             Hud.Rect(x + 16, y, 720 - 32, 5, Prim.Hex("#7dff9b"));   // inset: a full-width bar pokes out past the rounded corners
             Hud.Text("사슬 배달", x, y + 24, 720, 50, 38, Prim.Hex("#7dff9b"), TextAnchor.MiddleCenter, true);
-            Hud.Text("드론들이 판 하나의 모서리를 줄로 하나씩 잡고 있고, 짐은 그 판 위에 그냥 얹혀 있습니다. 한 대만 높아지거나 급하게 움직이면 판이 기울고 짐이 미끄러져 떨어집니다. 키는 짧게 톡톡 눌러 다 같이 수평을 맞추며, 건물 사이 거리를 따라 오른쪽 끝 옥상에 판을 내려놓으세요. 전기에 닿은 드론은 잠깐 꺼집니다.",
+            Hud.Text("드론들이 판 하나의 모서리를 줄로 하나씩 잡고 있고, 짐은 그 판 위에 그냥 얹혀 있습니다. 한 대만 높아지거나 급하게 움직이면 판이 기울고 짐이 미끄러져 떨어집니다. 컴퓨터 일행은 천천히만 따라 올라오니, 키를 오래 누르지 말고 짧게 톡톡 눌러 수평을 맞추며, 건물 사이 거리를 따라 오른쪽 끝 옥상에 판을 내려놓으세요. 전기에 닿은 드론은 잠깐 꺼집니다.",
                 x + 40, y + 84, 640, 104, 16, Hud.Ink);
             Hud.Text("드론 수", x + 40, y + 196, 200, 24, 15, Hud.Dim);
             for (int n = 2; n <= 4; n++)

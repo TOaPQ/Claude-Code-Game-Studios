@@ -35,12 +35,20 @@ static class Program
             while (!sim.Finished && sim.T < 600) { sim.Step(); steps++; if (float.IsNaN(sim.Cargo.P.Y)) { finite = false; break; } }
             int zaps = 0; foreach (var d in sim.Drones) zaps += d.Zaps;
             Check(finite, "chain n=" + n + " stays finite");
-            Check(sim.Won, "chain n=" + n + " autopilot delivers (t=" + sim.T.ToString("0.0") + "s, cargo hp " + sim.CargoHp + ", zaps " + zaps + ", maxH " + sim.MaxH.ToString("0") + ")");
+            Check(sim.Won, "chain n=" + n + " autopilot delivers (t=" + sim.T.ToString("0.0") + "s, cargo hp " + sim.CargoHp + ", zaps " + zaps + ", reached " + sim.Far.ToString("0") + "m, thrown back " + sim.PeakBack.ToString("0") + "m)");
         }
         // a cargo that nobody lifts must stay on the ground
         var idle = new ChainSim(new ChainConfig(), 3) { TwoPlayer = false };
         for (int i = 0; i < 600; i++) idle.Step();
         Check(idle.Cargo.P.Y < 3f, "chain: idle leader cannot lift the cargo alone");
+        // taut drone-to-drone chains: when only the lead drone flies off, the others are dragged along
+        var drag = new ChainSim(new ChainConfig(), 3);
+        float before = drag.Drones[2].P.X;
+        drag.TwoPlayer = true;                                  // drone 1 gets no computer input either
+        for (int i = 0; i < 240; i++) { drag.Drones[0].Input = new System.Numerics.Vector3(1, 0.6f, 0); drag.Drones[1].Input = System.Numerics.Vector3.Zero; drag.Drones[2].Input = System.Numerics.Vector3.Zero; drag.Step(); }
+        Check(drag.Drones[1].P.X - 0f > 1f, "chain: a drone flying away drags its chained neighbour (moved " + drag.Drones[1].P.X.ToString("0.0") + "m)");
+        float gap01 = System.Numerics.Vector3.Distance(drag.Drones[0].P, drag.Drones[1].P);
+        Check(gap01 <= drag.Cfg.Tether + 0.3f, "chain: neighbouring drones never get further apart than the chain (" + gap01.ToString("0.0") + "m)");
     }
 
     static void Ride()

@@ -181,13 +181,13 @@ namespace PartyTrio.Core
             {
                 "매번 새로 만들어지는 공항에서 일행과 할 일을 나눠 끝내고 마감 전에 탑승합니다.",
                 "3인용 자전거. 조향, 동력, 정비 중 한 자리를 맡습니다. 브레이크는 없습니다.",
-                "드론들이 사슬로 묶인 무거운 짐 하나를 빌딩 사이로 끌어올려 옥상에 배달합니다.",
+                "서로 사슬로 묶인 드론들이 무거운 짐 하나를 거리를 따라 옆으로 날라 옥상에 배달합니다.",
             };
             string[] ctrl =
             {
                 "마우스 시점|WASD 걷기|Shift 달리기|Space 일하기",
                 "← → 핸들|Space 페달|↑ ↓ 기어|1~3 자리",
-                "WASD 이동|Space 위로|Q 아래로|2인용 IJKL",
+                "A/D 좌우|Space 위로|Q 아래로|2인용 IJKL",
             };
             Color[] cols = { Prim.Hex("#39d5ff"), Prim.Hex("#ffc145"), Prim.Hex("#7dff9b") };
             // the upper half of the screen is left to the three turning displays; cards sit under them

@@ -22,12 +22,13 @@ namespace PartyTrio.ChainDelivery
         bool twoPlayer;
         bool paused;
         ChainSim sim;
-        float acc, camH, shake;
+        float acc, camH, camX, shake;
 
         readonly List<Transform> droneT = new List<Transform>();
         readonly List<Transform[]> rotorT = new List<Transform[]>();
         readonly List<GameObject> droneBody = new List<GameObject>();
         readonly List<GameObject> chainGo = new List<GameObject>();
+        readonly List<GameObject> tetherGo = new List<GameObject>();
         readonly List<GameObject> hazardGo = new List<GameObject>();
         readonly List<Transform> gusts = new List<Transform>();
         Transform cargoT;
@@ -49,7 +50,7 @@ namespace PartyTrio.ChainDelivery
         void Begin()
         {
             ClearWorld();
-            droneT.Clear(); rotorT.Clear(); droneBody.Clear(); chainGo.Clear(); hazardGo.Clear(); gusts.Clear();
+            droneT.Clear(); rotorT.Clear(); droneBody.Clear(); chainGo.Clear(); tetherGo.Clear(); hazardGo.Clear(); gusts.Clear();
             sim = new ChainSim(new ChainConfig(), droneCount) { TwoPlayer = twoPlayer };
             sim.OnShock = i =>
             {
@@ -57,57 +58,59 @@ namespace PartyTrio.ChainDelivery
                 Sfx.Beep(i < 0 ? 90 : 120, 0.3f, 0.4f);
             };
             BuildWorld();
-            acc = 0; camH = 8; paused = false;
+            acc = 0; camH = 10; camX = 0; paused = false;
             phase = Phase.Play;
         }
 
         void BuildWorld()
         {
             var cfg = sim.Cfg;
-            float X = cfg.HalfX, Z = cfg.HalfZ, top = cfg.Goal + 30;
+            float Z = cfg.HalfZ, x0 = cfg.MinX - 30, x1 = cfg.Goal + cfg.EndPad + 30, len = x1 - x0, mid = (x0 + x1) / 2;
             var root = transform;
-            Color wall = Prim.Hex("#10152a");
-            Prim.Box(root, "ground", new Vector3(0, -0.5f, 0), new Vector3(X * 2 + 60, 1, Z * 2 + 40), Prim.Hex("#0c0f1c"));
-            wall = Prim.Hex("#2a3152");
-            Look.Skin(Prim.Box(root, "left", new Vector3(-X - 10, top / 2, 0), new Vector3(20, top, Z * 2), wall), wall, Look.Concrete, 4, top / 6f);
-            Look.Skin(Prim.Box(root, "right", new Vector3(X + 10, top / 2, 0), new Vector3(20, top, Z * 2), wall), wall, Look.Concrete, 4, top / 6f);
-            Look.Skin(Prim.Box(root, "back", new Vector3(0, top / 2, Z + 5), new Vector3(X * 2 + 40, top, 10), Prim.Hex("#222a4a")), Prim.Hex("#222a4a"), Look.Concrete, 10, top / 6f);
-            // lit windows on the back wall and neon edges on the side walls
+            // the street the cargo is carried along, with a pavement and a skyline behind it
+            Color road = Prim.Hex("#22273f"), pave = Prim.Hex("#3b4163");
+            Look.Skin(Prim.Box(root, "street", new Vector3(mid, -0.5f, 0), new Vector3(len, 1, Z * 2 + 8), road), road, Look.Asphalt, len / 8f, 3);
+            Look.Skin(Prim.Box(root, "pavement", new Vector3(mid, -0.35f, Z + 9), new Vector3(len, 1, 10), pave), pave, Look.Tiles, len / 8f, 1);
+            for (float x = x0; x < x1; x += 8f)
+                Prim.Box(root, "dash", new Vector3(x, 0.02f, -Z - 1.5f), new Vector3(3.5f, 0.04f, 0.25f), new Color(0.8f, 0.8f, 0.85f), 0.3f);
             var rng = new System.Random(11);
-            for (float h = 4; h < top - 4; h += 5.5f)
-                for (float x = -X + 2; x < X; x += 4f)
-                {
-                    double v = rng.NextDouble();
-                    if (v < 0.55) continue;
-                    Prim.Box(root, "win", new Vector3(x, h, Z - 0.05f), new Vector3(2.2f, 2.6f, 0.1f),
-                        v > 0.8 ? Prim.Hex("#ffcd78") : Prim.Hex("#6ec8ff"), 0.9f);
-                }
-            Prim.Box(root, "neonL", new Vector3(-X, top / 2, -Z), new Vector3(0.25f, top, 0.25f), Prim.Hex("#39d5ff"), 2f);
-            Prim.Box(root, "neonR", new Vector3(X, top / 2, -Z), new Vector3(0.25f, top, 0.25f), Prim.Hex("#ff5db1"), 2f);
-
-            // floors: drawn as gratings so the camera can see through them; the opening gets a bright frame
-            foreach (var s in sim.Slabs)
+            for (float x = x0; x < x1;)
             {
-                for (float x = -X + 0.75f; x < X; x += 1.5f)
-                {
-                    bool inHoleX = x > s.HoleX - s.HoleW / 2 && x < s.HoleX + s.HoleW / 2;
-                    float z0 = s.HoleZ - s.HoleD / 2, z1 = s.HoleZ + s.HoleD / 2;
-                    if (!inHoleX) Beam(x, s.H, -Z, Z);
-                    else { if (z0 > -Z + 0.01f) Beam(x, s.H, -Z, z0); if (z1 < Z - 0.01f) Beam(x, s.H, z1, Z); }
-                }
-                Color fc = Prim.Hex("#7dff9b");
-                float y = s.H + 0.6f, hx0 = s.HoleX - s.HoleW / 2, hx1 = s.HoleX + s.HoleW / 2, hz0 = s.HoleZ - s.HoleD / 2, hz1 = s.HoleZ + s.HoleD / 2;
-                Prim.Box(root, "frame", new Vector3(hx0, y, s.HoleZ), new Vector3(0.3f, 1.3f, s.HoleD), fc, 0.7f);
-                Prim.Box(root, "frame", new Vector3(hx1, y, s.HoleZ), new Vector3(0.3f, 1.3f, s.HoleD), fc, 0.7f);
-                Prim.Box(root, "frame", new Vector3(s.HoleX, y, hz0), new Vector3(s.HoleW, 1.3f, 0.3f), fc, 0.7f);
-                Prim.Box(root, "frame", new Vector3(s.HoleX, y, hz1), new Vector3(s.HoleW, 1.3f, 0.3f), fc, 0.7f);
+                float w = 9 + (float)rng.NextDouble() * 9, h = 26 + (float)rng.NextDouble() * 40;
+                var b = Models.Spawn(root, rng.Next(2) == 0 ? "building_a" : "building_b", new Vector3(x + w / 2, 0, Z + 16 + (float)rng.NextDouble() * 6), Color.white, 180f);
+                if (b != null) b.transform.localScale = new Vector3(w, h, 10);
+                else Prim.Box(root, "skyline", new Vector3(x + w / 2, h / 2, Z + 19), new Vector3(w, h, 10), Prim.Hex("#161b30"));
+                x += w + 1.5f;
             }
-            // tall solid blocks (the narrow tube) are the solids that are not part of a floor
+            for (float x = x0 + 6; x < x1; x += 22f)
+            {
+                var lamp = Models.Spawn(root, "lamp", new Vector3(x, 0, Z + 4.5f), Color.white, 90f);
+                Models.Spawn(root, "tree", new Vector3(x + 11, 0, Z + 6f), Color.white, x * 7f);
+            }
+
+            // solids from the rules: buildings stand on the street, skybridges hang from above
+            Color bridge = Prim.Hex("#39426a");
             foreach (var b in sim.Solids)
             {
-                if (b.Max.Y - b.Min.Y < 3f) continue;
                 Vector3 c = U((b.Min + b.Max) * 0.5f), size = U(b.Max - b.Min);
-                Prim.Box(root, "tube", c, size, Prim.Hex("#2a3152"));
+                if (b.Min.Y <= 0.01f)
+                {
+                    var m = Models.Spawn(root, size.x > 6 ? "building_a" : "building_b", new Vector3(c.x, 0, c.z), Color.white);
+                    if (m != null) m.transform.localScale = size;
+                    else Prim.Box(root, "building", c, size, Prim.Hex("#161b30"));
+                    Prim.Box(root, "roofEdge", new Vector3(c.x, b.Max.Y + 0.08f, c.z), new Vector3(size.x + 0.3f, 0.16f, size.z + 0.3f), Prim.Hex("#39d5ff"), 0.6f);
+                }
+                else
+                {
+                    Look.Skin(Prim.Box(root, "bridge", c + Vector3.forward * 8, new Vector3(size.x, size.y, size.z + 16), bridge), bridge, Look.Concrete, Mathf.Max(1, size.x / 6f), size.y / 6f);
+                    Prim.Box(root, "bridgeEdge", new Vector3(c.x, b.Min.Y - 0.08f, c.z), new Vector3(size.x + 0.3f, 0.16f, size.z + 0.3f), Prim.Hex("#ff5db1"), 0.6f);
+                }
+            }
+            foreach (var g in sim.Gaps)
+            {
+                Color fc = Prim.Hex("#7dff9b");
+                Prim.Box(root, "gapLow", new Vector3(g.X, g.Y0 + 0.2f, 0), new Vector3(2.5f, 0.4f, Z * 2 + 0.4f), fc, 0.7f);
+                Prim.Box(root, "gapHigh", new Vector3(g.X, g.Y1 - 0.2f, 0), new Vector3(2.5f, 0.4f, Z * 2 + 0.4f), fc, 0.7f);
             }
             foreach (var e in sim.Hazards)
             {
@@ -116,19 +119,30 @@ namespace PartyTrio.ChainDelivery
                 {
                     go = Prim.Box(root, "bar", U(e.Center), new Vector3(e.Len * 2, 0.7f, Z * 2), Prim.Hex("#ff3b5c"), 0.8f);
                     Prim.Cyl(root, "hub", U(e.Center), 1.6f, Z * 2, Prim.Hex("#e6e9ff")).transform.rotation = Quaternion.Euler(90, 0, 0);
+                    Prim.Box(root, "mast", new Vector3(e.Center.X, (e.Center.Y + cfg.Top + 6) / 2, Z + 0.6f), new Vector3(0.8f, cfg.Top + 6 - e.Center.Y, 0.8f), Prim.Hex("#55597a"));
                 }
-                else go = Prim.Box(root, "electric", U(e.Center), U(e.Size), Prim.Hex("#ff3b5c"), 0.8f);
+                else
+                {
+                    go = Prim.Box(root, "electric", U(e.Center), U(e.Size), Prim.Hex("#ff3b5c"), 0.8f);
+                    if (e.MoveAmp <= 0)
+                        for (int k = -1; k <= 1; k += 2)   // emitter posts on both kerbs make a curtain read as a gate
+                            Prim.Box(root, "post", new Vector3(e.Center.X, e.Center.Y, k * (Z + 0.3f)), new Vector3(0.9f, e.Size.Y, 0.5f), Prim.Hex("#55597a"));
+                }
                 hazardGo.Add(go);
             }
             foreach (var w in sim.Winds)
                 for (int i = 0; i < 10; i++)
                 {
-                    var g = Prim.Box(root, "gust", Vector3.zero, new Vector3(3.5f, 0.12f, 0.12f), Prim.Hex("#a0dcff"), 1.2f).transform;
-                    g.position = new Vector3(0, Mathf.Lerp(w.H0 + 1, w.H1 - 1, i / 9f), -Z + 1 + (i * 37 % 10));
+                    bool vertical = Mathf.Abs(w.Fy) > Mathf.Abs(w.Fx);
+                    var g = Prim.Box(root, "gust", Vector3.zero, vertical ? new Vector3(0.12f, 3.5f, 0.12f) : new Vector3(3.5f, 0.12f, 0.12f), Prim.Hex("#a0dcff"), 0.8f).transform;
                     gusts.Add(g);
                 }
-            Prim.Box(root, "roof", new Vector3(0, cfg.Goal - 0.5f, Z - 2), new Vector3(X * 2, 1, 4), Prim.Hex("#1c2342"));
-            Prim.Box(root, "pad", new Vector3(0, cfg.Goal, 0), new Vector3(X * 2 - 6, 0.25f, 0.5f), Prim.Hex("#7dff9b"), 2.5f);
+            // start pad and the landing roof at the far end
+            Prim.Cyl(root, "startPad", new Vector3(0, 0.03f, 0), 9f, 0.06f, Prim.Hex("#39d5ff"), 0.5f);
+            float padX = cfg.Goal + 10;
+            Prim.Cyl(root, "pad", new Vector3(padX, cfg.RoofH + 0.2f, 0), 10f, 0.1f, Prim.Hex("#7dff9b"), 0.9f);
+            Prim.Cyl(root, "padInner", new Vector3(padX, cfg.RoofH + 0.26f, 0), 6f, 0.1f, Prim.Hex("#161b30"));
+            Prim.Box(root, "padBeacon", new Vector3(cfg.Goal - 3, cfg.RoofH + 4, Z - 0.5f), new Vector3(0.3f, 8, 0.3f), Prim.Hex("#7dff9b"), 0.9f);
 
             cargoT = new GameObject("cargo").transform;
             cargoT.SetParent(root, false);
@@ -165,12 +179,8 @@ namespace PartyTrio.ChainDelivery
                 }
                 droneT.Add(t); rotorT.Add(rs);
                 chainGo.Add(Prim.Box(root, "chain" + i, Vector3.zero, Vector3.one, Hud.Good, 1f));
+                if (i > 0) tetherGo.Add(Prim.Box(root, "tether" + i, Vector3.zero, Vector3.one, Hud.Good, 1f));
             }
-        }
-
-        void Beam(float x, float h, float z0, float z1)
-        {
-            Prim.Box(transform, "beam", new Vector3(x, h + 0.6f, (z0 + z1) / 2), new Vector3(0.5f, 1.2f, z1 - z0), Prim.Hex("#2a3152"));
         }
 
         void Update()
@@ -243,11 +253,11 @@ namespace PartyTrio.ChainDelivery
             }
             for (int i = 0; i < gusts.Count; i++)
             {
+                // streaks drift the way the wind blows and wrap around inside their stretch of street
                 var w = sim.Winds[i / 10];
-                float span = cfg.HalfX * 2 - 4;
-                float off = Mathf.Repeat(t * w.Fx * 0.5f + i * 6.3f, span);
-                var p = gusts[i].position;
-                gusts[i].position = new Vector3(-cfg.HalfX + 2 + off, p.y, p.z);
+                float spanX = w.X1 - w.X0 - 4, spanY = cfg.Top - 6;
+                float gx = Mathf.Repeat(i * 13.7f + t * w.Fx * 0.5f, spanX), gy = Mathf.Repeat(i * 7.3f + t * w.Fy * 0.5f, spanY);
+                gusts[i].position = new Vector3(w.X0 + 2 + gx, 3 + gy, -cfg.HalfZ + 1 + (i * 37 % 10));
             }
             Vector3 cp = U(sim.Cargo.P);
             cargoT.position = cp;
@@ -270,12 +280,23 @@ namespace PartyTrio.ChainDelivery
                 Prim.Paint(chainGo[i], ten > 0.66f ? Hud.Bad : ten > 0.33f ? Hud.Warn : Hud.Good, 1.2f);
                 sum += p.y;
             }
-            float target = (sum / sim.Drones.Count + cp.y) / 2;
-            camH = Mathf.Lerp(camH, target, 1 - Mathf.Exp(-Time.deltaTime * 4));
+            // neighbouring drones are chained to each other as well
+            for (int i = 0; i + 1 < sim.Drones.Count; i++)
+            {
+                Vector3 a = droneT[i].position, b = droneT[i + 1].position;
+                float ten = Mathf.Clamp01(((a - b).magnitude / cfg.Tether - 0.8f) / 0.2f);
+                Prim.Stretch(tetherGo[i].transform, a, b, 0.12f);
+                Prim.Paint(tetherGo[i], ten > 0.66f ? Hud.Bad : ten > 0.33f ? Hud.Warn : Hud.Good, 1.2f);
+            }
+            // side-on camera that travels along the street a little ahead of the group
+            float target = Mathf.Clamp((sum / sim.Drones.Count + cp.y) / 2, 9f, cfg.Top - 12f);
+            camH = Mathf.Lerp(camH, target, 1 - Mathf.Exp(-Time.deltaTime * 3));
+            camX = Mathf.Lerp(camX, cp.x + 7f, 1 - Mathf.Exp(-Time.deltaTime * 4));
             if (shake > 0) shake = Mathf.Max(0, shake - Time.deltaTime * 2);
             Vector3 jitter = Random.insideUnitSphere * shake;
-            Cam.transform.position = new Vector3(0, camH + 7, -cfg.HalfZ - 34) + jitter;
-            Cam.transform.rotation = Quaternion.LookRotation(new Vector3(0, camH, 0) - new Vector3(0, camH + 7, -cfg.HalfZ - 34));
+            Vector3 eye = new Vector3(camX, camH + 5, -cfg.HalfZ - 30);
+            Cam.transform.position = eye + jitter;
+            Cam.transform.rotation = Quaternion.LookRotation(new Vector3(camX, camH, 0) - eye);
         }
 
         public override void DrawHud()
@@ -283,15 +304,16 @@ namespace PartyTrio.ChainDelivery
             float w = Hud.W;
             if (phase == Phase.Setup) { DrawSetup(); return; }
             var cfg = sim.Cfg;
-            // height bar
-            float bh = 480, bx = 34, by = 130;
-            Hud.Card(bx - 22, by - 34, 58, bh + 68, Hud.Panel);
-            Hud.Rect(bx, by, 14, bh, new Color(0.1f, 0.13f, 0.22f));
-            float f = Mathf.Clamp01(sim.Cargo.P.Y / cfg.Goal);
-            Hud.Rect(bx, by + bh * (1 - f), 14, bh * f, Prim.Hex("#39d5ff"));
-            Hud.Rect(bx - 4, by + bh * (1 - Mathf.Clamp01(sim.MaxH / cfg.Goal)), 22, 2, Hud.Dim);
-            Hud.Text("옥상", bx - 20, by - 26, 54, 22, 14, Hud.Good, TextAnchor.MiddleCenter, true);
-            Hud.Text(Mathf.RoundToInt(sim.Cargo.P.Y) + "m", bx - 20, by + bh + 4, 54, 22, 14, Hud.Ink, TextAnchor.MiddleCenter, true);
+            // progress along the street
+            float bw = Mathf.Min(640, w - 520), bx = (w - bw) / 2, by = Hud.H - 62;
+            Hud.Card(bx - 20, by - 14, bw + 40, 50, Hud.Panel);
+            float span = cfg.Goal + 10;
+            Hud.Rect(bx, by + 14, bw, 8, new Color(0.1f, 0.13f, 0.22f));
+            Hud.Rect(bx, by + 14, bw * Mathf.Clamp01(sim.Cargo.P.X / span), 8, Prim.Hex("#39d5ff"));
+            Hud.Rect(bx + bw * Mathf.Clamp01(sim.Far / span) - 1, by + 10, 2, 16, Hud.Dim);
+            Hud.Text("출발", bx, by - 10, 60, 20, 12, Hud.Dim);
+            Hud.Text("착륙장까지 " + Mathf.Max(0, Mathf.RoundToInt(cfg.Goal - sim.Cargo.P.X)) + "m", bx, by - 10, bw, 20, 13, Hud.Ink, TextAnchor.MiddleCenter, true);
+            Hud.Text("옥상", bx + bw - 60, by - 10, 60, 20, 12, Hud.Good, TextAnchor.MiddleRight, true);
             // hint
             float pw = Mathf.Min(820, w - 240), px = (w - pw) / 2;
             Hud.Rect(px, 14, pw, 62, Hud.Panel);
@@ -313,11 +335,11 @@ namespace PartyTrio.ChainDelivery
                 Hud.WorldLabel(Cam, droneT[i].position + Vector3.up * (1.6f + i * 0.9f), tag, 14, d.Dead > 0 ? Hud.Bad : Hud.Ink);
             }
             foreach (var e in sim.Hazards)
-                if (!e.IsBar && e.Period > 0 && !e.On(sim.T) && Mathf.Abs(e.Center.Y - camH) < 22)
+                if (!e.IsBar && e.Period > 0 && !e.On(sim.T) && Mathf.Abs(e.Center.X - camX) < 40)
                     Hud.WorldLabel(Cam, U(e.Center) + Vector3.up * 1.2f, "꺼짐 " + e.OffFor(sim.T).ToString("0.0"), 14, Hud.Dim);
-            Hud.WorldLabel(Cam, new Vector3(0, cfg.Goal + 2.5f, 0), "옥상 착륙장", 18, Hud.Good);
-            if (sim.PeakDrop > 10)
-                Hud.Text("가장 크게 떨어진 높이 " + Mathf.RoundToInt(sim.PeakDrop) + "m", w - 330, Hud.H - 54, 310, 22, 14, Hud.Bad, TextAnchor.MiddleRight);
+            Hud.WorldLabel(Cam, new Vector3(cfg.Goal + 10, cfg.RoofH + 3f, 0), "옥상 착륙장", 18, Hud.Good);
+            if (sim.PeakBack > 10)
+                Hud.Text("가장 크게 밀려난 거리 " + Mathf.RoundToInt(sim.PeakBack) + "m", w - 330, Hud.H - 54, 310, 22, 14, Hud.Bad, TextAnchor.MiddleRight);
             if (paused) Hud.Text("일시정지 (P로 계속)", 0, 320, w, 60, 40, Hud.Ink, TextAnchor.MiddleCenter, true);
             if (phase == Phase.End)
             {
@@ -326,8 +348,8 @@ namespace PartyTrio.ChainDelivery
                     rows.Add((i + 1) + "번 · " + (i == 0 ? "나" : (i == 1 && twoPlayer) ? "2P" : "컴퓨터") + " · " + sim.Drones[i].Zaps + "번");
                 float best = PlayerPrefs.GetFloat("chain_best_" + droneCount, 0);
                 string sub = sim.Won
-                    ? "걸린 시간 " + sim.T.ToString("0.0") + "초" + (best > 0 ? " (최고 기록 " + best.ToString("0.0") + "초)" : "") + ", 짐 상태 " + sim.CargoHp + "/" + cfg.CargoHp + ", 가장 크게 떨어진 높이 " + Mathf.RoundToInt(sim.PeakDrop) + "m"
-                    : "옥상까지 " + Mathf.Max(0, Mathf.RoundToInt(cfg.Goal - sim.Cargo.P.Y)) + "m 남기고 짐이 전기에 " + cfg.CargoHp + "번 닿았습니다.";
+                    ? "걸린 시간 " + sim.T.ToString("0.0") + "초" + (best > 0 ? " (최고 기록 " + best.ToString("0.0") + "초)" : "") + ", 짐 상태 " + sim.CargoHp + "/" + cfg.CargoHp + ", 가장 크게 밀려난 거리 " + Mathf.RoundToInt(sim.PeakBack) + "m"
+                    : "착륙장까지 " + Mathf.Max(0, Mathf.RoundToInt(cfg.Goal - sim.Cargo.P.X)) + "m 남기고 짐이 전기에 " + cfg.CargoHp + "번 닿았습니다.";
                 int r = EndPanel(sim.Won ? "배달 완료!" : "짐이 망가졌습니다", sub, rows.ToArray(), sim.Won ? Hud.Good : Hud.Bad);
                 if (r == 1) Begin();
                 if (r == 2) { ClearWorld(); phase = Phase.Setup; }
@@ -340,15 +362,15 @@ namespace PartyTrio.ChainDelivery
             Hud.Rect(x, y, 720, 520, Hud.Panel);
             Hud.Rect(x + 16, y, 720 - 32, 5, Prim.Hex("#7dff9b"));   // inset: a full-width bar pokes out past the rounded corners
             Hud.Text("사슬 배달", x, y + 24, 720, 50, 38, Prim.Hex("#7dff9b"), TextAnchor.MiddleCenter, true);
-            Hud.Text("드론들이 무거운 짐 하나에 사슬로 묶여 있습니다. 다 같이 위로 당겨야 짐이 뜨고, 전기에 닿은 드론은 잠깐 꺼져서 짐과 함께 매달립니다. 짐이 전기에 다섯 번 닿으면 실패입니다.",
-                x + 40, y + 90, 640, 90, 18, Hud.Ink);
+            Hud.Text("드론들이 무거운 짐 하나와 서로에게 사슬로 묶여 있습니다. 다 같이 들어야 짐이 뜨고, 한 대가 움직이면 나머지도 끌려갑니다. 건물 사이 거리를 따라 오른쪽 끝 옥상까지 나릅니다. 전기에 닿은 드론은 잠깐 꺼져서 매달립니다. 짐이 전기에 다섯 번 닿으면 실패입니다.",
+                x + 40, y + 84, 640, 104, 16, Hud.Ink);
             Hud.Text("드론 수", x + 40, y + 196, 200, 24, 15, Hud.Dim);
             for (int n = 2; n <= 4; n++)
                 if (Hud.Toggle(x + 40 + (n - 2) * 110, y + 226, 100, 40, n + "대", droneCount == n)) droneCount = n;
             Hud.Text("두 번째 드론", x + 400, y + 196, 200, 24, 15, Hud.Dim);
             if (Hud.Toggle(x + 400, y + 226, 130, 40, "컴퓨터", !twoPlayer)) twoPlayer = false;
             if (Hud.Toggle(x + 545, y + 226, 130, 40, "둘이 한 키보드", twoPlayer)) twoPlayer = true;
-            Hud.Text("나: WASD(또는 방향키) 이동, Space 위로, Q 아래로\n2P: IJKL 이동, O 위로, U 아래로\nP 일시정지, R 다시 시작",
+            Hud.Text("나: A/D(또는 ← →) 좌우, W/S 앞뒤, Space 위로, Q 아래로\n2P: IJKL 이동, O 위로, U 아래로\nP 일시정지, R 다시 시작",
                 x + 40, y + 296, 640, 90, 17, Hud.Ink);
             if (Hud.Button(x + 210, y + 420, 300, 60, "출발 (Enter)", 24)) Begin();
         }

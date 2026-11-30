@@ -196,7 +196,7 @@ namespace PartyTrio.FinalCall
                     for (int j = 0; j < 7; j++)
                     {
                         var q = Prim.Person(root, "queue", Prim.Hex("#565d80"), j % 2 == 0);
-                        q.position = new Vector3(s.X + dir * (1.0f + 0.8f * j), 0, s.Z - 1.2f);
+                        q.position = new Vector3(s.X + dir * (1.1f + 1.05f * j), 0, s.Z - 1.2f);
                         q.rotation = Quaternion.Euler(0, -90 * dir, 0);
                         line.Add(q.gameObject);
                     }

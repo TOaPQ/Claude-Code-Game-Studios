@@ -9,7 +9,7 @@
 #   blender -b -P tools/import_cc0.py -- --src <folder of plain .glb> [--preview <folder>]
 # Licences and sources: Assets/Resources/Models/PROVENANCE.md
 
-import bpy, bmesh, math, os, sys
+import bpy, bmesh, colorsys, math, os, sys
 from collections import Counter
 from mathutils import Vector, Matrix
 
@@ -24,17 +24,17 @@ ONLY = argv[argv.index("--only") + 1].split(",") if "--only" in argv else None
 # tint rule, extra yaw in degrees (to face +z in Unity), pose (animation name baked into the mesh)
 JOBS = [
     # people: torso colour becomes the per-person tint (party colours in 파이널 콜)
-    ("person_a", "mini_male_a", "h", 1.75, "torso", 0, "idle"),
-    ("person_b", "mini_female_c", "h", 1.68, "torso", 0, "idle"),
-    ("person_c", "mini_male_b", "h", 1.78, "torso", 0, "idle"),
-    ("person_d", "mini_female_b", "h", 1.66, "torso", 0, "idle"),
-    ("person_e", "mini_male_d", "h", 1.74, "torso", 0, "idle"),
-    ("person_f", "mini_female_d", "h", 1.70, "torso", 0, "idle"),
-    ("staff", "mini_male_c", "h", 1.78, None, 0, "idle"),          # the one in a uniform and cap
+    ("person_a", "mini_male_a", "h", 1.52, "shirt:319a74", 0, "idle"),
+    ("person_b", "mini_female_c", "h", 1.46, "shirt:617dcf", 0, "idle"),
+    ("person_c", "mini_male_b", "h", 1.54, "shirt:e25d49", 0, "idle"),
+    ("person_d", "mini_female_b", "h", 1.44, "shirt:ffab42", 0, "idle"),
+    ("person_e", "mini_male_d", "h", 1.50, "shirt:3f3f46", 0, "idle"),
+    ("person_f", "mini_female_d", "h", 1.47, "shirt:71778e", 0, "idle"),
+    ("staff", "mini_male_c", "h", 1.55, None, 0, "idle"),          # the one in a uniform and cap
     # riders: seated, hands forward on the bars; origin at the hip
-    ("rider", "mini_male_a", "h", 1.35, "torso", 0, "drive"),
-    ("rider_b", "mini_female_c", "h", 1.30, "torso", 0, "drive"),
-    ("rider_c", "mini_male_e", "h", 1.35, "torso", 0, "drive"),
+    ("rider", "mini_male_a", "h", 1.35, "shirt:319a74", 0, "drive"),
+    ("rider_b", "mini_female_c", "h", 1.30, "shirt:617dcf", 0, "drive"),
+    ("rider_c", "mini_male_e", "h", 1.35, "shirt:e6e6ef", 0, "drive"),
     # traffic for 떼라이딩: the most common body colour becomes the tint
     ("car", "sedan", "l", 4.3, "largest", 0),
     ("car_suv", "suv", "l", 4.6, "largest", 0),
@@ -179,44 +179,51 @@ def bake(o, tint_rule, adjust=None):
 
 
 def tint_colour(objs, cols_per_obj, rule):
+    """Colours that take the runtime tint. "shirt:rrggbb" picks every palette shade of that shirt colour
+    (the Kenney palette shades one cloth in several steps); "largest" picks the biggest saturated colour."""
     if rule is None:
-        return None
-    area = Counter()
-    lo = min((o.matrix_world @ Vector(c)).z for o in objs for c in o.bound_box)
-    hi = max((o.matrix_world @ Vector(c)).z for o in objs for c in o.bound_box)
-    head = set()
+        return set()
+    used = Counter()
     for o, cols in zip(objs, cols_per_obj):
         for p, c in zip(o.data.polygons, cols):
-            z = (p.center.z - lo) / max(1e-6, hi - lo)
-            if z > 0.62:
-                head.add(c)          # skin and hair show on the head, the shirt does not
-            if rule == "torso" and not (0.2 < z < 0.5):
-                continue
-            area[c] += p.area
-    if not area:
-        return None
-    for c, _ in area.most_common():
-        r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
-        if rule == "torso" and c in head:
-            continue
-        if rule == "largest" and max(r, g, b) - min(r, g, b) < 40:   # glass, tyres, bumpers
-            continue
-        return c
-    return None
+            used[c] += p.area
+    if rule == "largest":
+        for c, _ in used.most_common():
+            r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
+            if max(r, g, b) - min(r, g, b) >= 40:   # skip glass, tyres, bumpers
+                return {c}
+        return set()
+    seed = [int(rule[6:][i:i + 2], 16) for i in (0, 2, 4)]
+    h0, s0, v0 = colorsys.rgb_to_hsv(*(x / 255 for x in seed))
+    group = set()
+    for c in used:
+        rgb = [int(c[i:i + 2], 16) for i in (0, 2, 4)]
+        h, sat, v = colorsys.rgb_to_hsv(*(x / 255 for x in rgb))
+        near = sum(abs(x - y) for x, y in zip(rgb, seed)) < 50
+        shade = s0 > 0.3 and abs(sat - s0) < 0.2 and min(abs(h - h0), 1 - abs(h - h0)) < 0.03
+        if near or shade:
+            group.add(c)
+    return group
 
 
 def convert(out, src, fit, size, rule, yaw, pose=None):
     objs, hip = load(os.path.join(SRC, src + ".glb"), pose)
     cols = [bake(o, rule, SHADE.get(out)) for o in objs]
     tint = tint_colour(objs, cols, rule)
+    zlo = min(v.co.z for o in objs for v in o.data.vertices)
+    zhi = max(v.co.z for o in objs for v in o.data.vertices)
     for o, cs in zip(objs, cols):
+        # a shirt colour above the shoulders is a beard, hair band or eye: keep its own colour
+        keys = ["tint" if c in tint and (rule is None or not rule.startswith("shirt") or
+                (p.center.z - zlo) / max(1e-6, zhi - zlo) < 0.55) else "c_" + c
+                for p, c in zip(o.data.polygons, cs)]
         o.data.materials.clear()
-        names = sorted(set("tint" if c == tint else "c_" + c for c in cs))
+        names = sorted(set(keys))
         for n in names:
             o.data.materials.append(mat(n))
         idx = {n: i for i, n in enumerate(names)}
-        for p, c in zip(o.data.polygons, cs):
-            p.material_index = idx["tint" if c == tint else "c_" + c]
+        for p, k in zip(o.data.polygons, keys):
+            p.material_index = idx[k]
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)
@@ -237,7 +244,8 @@ def convert(out, src, fit, size, rule, yaw, pose=None):
         sc = (1 / dim.x, 1 / dim.y, 1 / dim.z)   # code scales city blocks to the lot
     else:
         k = size / {"h": dim.z, "l": dim.y, "w": dim.x}[fit]
-        sc = (k, k, k)
+        # chibi people are nearly as wide as tall (big head, arms out): slim them so queues and seats do not overlap
+        sc = (k * 0.78, k, k) if out.startswith(("person", "staff", "rider")) else (k, k, k)
     # stand it on the origin, centred; a rider sits with its hip on the origin
     o.location = (-hip.x, -hip.y, -hip.z) if out.startswith("rider") and hip else (-(lo.x + hi.x) / 2, -(lo.y + hi.y) / 2, -lo.z)
     bpy.ops.object.transform_apply(location=True)

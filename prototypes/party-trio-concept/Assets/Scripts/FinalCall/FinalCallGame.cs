@@ -25,7 +25,7 @@ namespace PartyTrio.FinalCall
         int travellers = 2;
         bool paused, passOpen;
         FinalCallSim sim;
-        const float EyeHeight = 1.65f, MouseDeg = 2.4f;
+        const float EyeHeight = 1.65f, MouseDeg = 2.4f, WallH = 4.2f;
         float acc, camYaw, camPitch;
         Spot target;
         string hint = "";
@@ -39,12 +39,11 @@ namespace PartyTrio.FinalCall
         void Start()
         {
             seedText = Random.Range(1, 9999).ToString();
-            Cam.backgroundColor = Prim.Hex("#090b14");
+            Look.Room(Cam, Prim.Hex("#0d1020"), new Color(0.78f, 0.8f, 0.92f), new Color(0.56f, 0.58f, 0.72f), new Color(0.36f, 0.37f, 0.48f), 45f, 150f);
             Cam.fieldOfView = 72f;
             Cam.nearClipPlane = 0.08f;
-            RenderSettings.ambientLight = new Color(0.62f, 0.64f, 0.75f);
-            Sun.color = Color.white;
-            Sun.intensity = 0.7f;
+            Sun.color = new Color(1f, 0.97f, 0.9f);
+            Sun.intensity = 0.55f;
             Sun.transform.rotation = Quaternion.Euler(70, 25, 0);
             Cam.transform.position = new Vector3(0, 20, -20);
             Cam.transform.rotation = Quaternion.Euler(45, 0, 0);
@@ -87,7 +86,7 @@ namespace PartyTrio.FinalCall
             int[] dx = { 1, -1, 0, 0 }, dz = { 0, 0, 1, -1 };
             foreach (var c in port.Chunks)
             {
-                Color floor = c.T.Zone == Zone.Land ? Prim.Hex("#1b2138") : c.T.Zone == Zone.Security ? Prim.Hex("#2c2440") : c.T.Zone == Zone.Air ? Prim.Hex("#17263a") : Prim.Hex("#183030");
+                Color floor = c.T.Zone == Zone.Land ? Prim.Hex("#3d4670") : c.T.Zone == Zone.Security ? Prim.Hex("#54477a") : c.T.Zone == Zone.Air ? Prim.Hex("#35516e") : Prim.Hex("#356260");
                 // each piece gets a slightly different shade so the joins between pieces can be seen
                 floor *= 0.9f + (c.Id * 37 % 10) * 0.025f; floor.a = 1;
                 for (int i = 0; i < c.W; i++)
@@ -95,7 +94,14 @@ namespace PartyTrio.FinalCall
                     {
                         int x = c.X + i, z = c.Z + j;
                         Vector3 mid = new Vector3(port.Mid(x), 0, port.Mid(z));
-                        Prim.Box(root, "floor", mid + Vector3.down * 0.1f, new Vector3(cell - 0.06f, 0.2f, cell - 0.06f), floor);
+                        Look.Skin(Prim.Box(root, "floor", mid + Vector3.down * 0.1f, new Vector3(cell, 0.2f, cell), floor), floor, Look.Tiles, 3, 3);
+                        // ceiling with two light strips; it casts no shadow so the room stays lit from above
+                        Color ceil = Prim.Hex("#aab0c8");
+                        Look.NoShadow(Look.Skin(Prim.Box(root, "ceiling", mid + Vector3.up * (WallH + 0.1f), new Vector3(cell, 0.2f, cell), ceil), ceil, Look.Ceiling, 6, 6));
+                        bool alongX = (x + z) % 2 == 0;
+                        for (int k = -1; k <= 1; k += 2)
+                            Look.NoShadow(Prim.Box(root, "lightStrip", mid + new Vector3(alongX ? 0 : k * 3f, WallH - 0.02f, alongX ? k * 3f : 0),
+                                alongX ? new Vector3(6f, 0.06f, 0.7f) : new Vector3(0.7f, 0.06f, 6f), Prim.Hex("#fff6e0"), 1f));
                         for (int d = 0; d < 4; d++)
                         {
                             int nx = x + dx[d], nz = z + dz[d];
@@ -105,8 +111,9 @@ namespace PartyTrio.FinalCall
                             if (!port.Linked(x, z, nx, nz))
                             {
                                 if (other != null && Airport.Key(nx, nz) < Airport.Key(x, z)) continue;   // the neighbour already drew this wall
-                                Prim.Box(root, "wall", edge + Vector3.up * 1.5f, new Vector3(along.x, 3f, along.z), Prim.Hex("#2a3152"));
-                                Prim.Box(root, "wallTop", edge + Vector3.up * 3.05f, new Vector3(along.x + 0.05f, 0.1f, along.z + 0.05f), Prim.Hex("#4a5aa0"), 0.8f);
+                                Color wc = c.T.Zone == Zone.Air ? Prim.Hex("#5f7498") : c.T.Zone == Zone.Security ? Prim.Hex("#7a6f98") : Prim.Hex("#6a7498");
+                                Look.Skin(Prim.Box(root, "wall", edge + Vector3.up * (WallH / 2), new Vector3(along.x, WallH, along.z), wc), wc, Look.Panels, 6, 1);
+                                Prim.Box(root, "cove", edge + Vector3.up * (WallH - 0.12f), new Vector3(along.x + 0.1f, 0.08f, along.z + 0.1f), Prim.Hex("#7df9ff"), 0.9f);
                             }
                             else if (other.Id != c.Id && (c.T.Zone == Zone.Security) != (other.T.Zone == Zone.Security) && c.T.Zone == Zone.Security)
                             {
@@ -201,7 +208,7 @@ namespace PartyTrio.FinalCall
             people[0].gameObject.SetActive(false);   // first person: my own body would block the view
             ring = Prim.Cyl(root, "target", Vector3.zero, 3.4f, 0.05f, Color.white, 1.8f);
             // tall light pillar over the next place, seen above the walls from anywhere
-            beacon = Prim.Box(root, "beacon", Vector3.zero, new Vector3(0.35f, 14f, 0.35f), Color.white, 2.2f);
+            beacon = Look.NoShadow(Prim.Box(root, "beacon", Vector3.zero, new Vector3(0.22f, WallH, 0.22f), Color.white, 1f));
         }
 
         // Mouse look reads the legacy axes; with only the new Input System active these throw, and Q/E still turn.
@@ -331,7 +338,7 @@ namespace PartyTrio.FinalCall
                 ring.transform.position = new Vector3(target.X, 0.05f, target.Z);
                 ring.transform.localScale = new Vector3(3.4f * pulse, 0.025f, 3.4f * pulse);
                 beacon.SetActive(true);
-                beacon.transform.position = new Vector3(target.X, 10f, target.Z + 1.2f);
+                beacon.transform.position = new Vector3(target.X, WallH / 2, target.Z);
             }
             else { ring.SetActive(false); beacon.SetActive(false); }
             int used = 0;
@@ -422,12 +429,13 @@ namespace PartyTrio.FinalCall
             DrawMap(me);
 
             // boarding pass
-            float bx = 10, by = 86, bw = 236;
+            float bx = 16, by = 14, bw = 236;
             Color paper = Prim.Hex("#f3efe4"), ink = Prim.Hex("#151a2e"), grey = Prim.Hex("#6b6f80");
             // folded by default: the full list covers a third of the first-person view (Tab opens it)
             float bh = passOpen ? 150 + me.Todo.Count * 46 + 60 : 214;
-            Hud.Rect(bx, by, bw, bh, paper);
-            Hud.Rect(bx, by, bw, 46, Prim.Hex("#1d2a55"));
+            Hud.Card(bx, by, bw, bh, paper);
+            Hud.Card(bx, by, bw, 46, Prim.Hex("#1d2a55"), false);
+            Hud.Rect(bx, by + 24, bw, 22, Prim.Hex("#1d2a55"));
             Hud.Text("탑승권", bx + 14, by + 6, 120, 34, 22, Color.white, TextAnchor.MiddleLeft, true);
             Hud.Text("CG 507", bx + bw - 94, by + 10, 80, 26, 14, Prim.Hex("#c9d3ff"), TextAnchor.MiddleRight);
             bool urgent = sim.Left < sim.Cfg.FinalCall;
@@ -459,11 +467,17 @@ namespace PartyTrio.FinalCall
             Hud.Text("체력 (Shift 달리기)", bx + 14, y + 4, 200, 18, 12, grey);
             Hud.Bar(bx + 14, y + 26, bw - 28, 10, me.Stamina / 100f, Prim.Hex("#d8d2c0"), me.Stamina < 25 ? Prim.Hex("#d6263f") : Prim.Hex("#1d2a55"));
 
-            // hint line
-            Hud.Rect(10, 10, w - 20, 62, Hud.Panel);
-            Hud.Text("지금 할 일", 28, 14, 200, 20, 13, Hud.Dim);
-            Hud.Text(hint, 28, 32, w - 320, 36, 21, Hud.Ink, TextAnchor.MiddleLeft, true);
-            Hud.Text("공항 번호 " + sim.Port.Seed + "  ·  마우스 시점  ·  P 일시정지  ·  R 다시", w - 420, 14, 400, 20, 12, Hud.Dim, TextAnchor.MiddleRight);
+            // objective: one centred card at the top, with the distance marker out in the world
+            float ow = Mathf.Min(720f, w - 560f), ox = (w - ow) / 2;
+            Hud.Card(ox, 14, ow, 62, Hud.Panel, target != null ? Hud.Good : Hud.Dim);
+            Hud.Text("지금 할 일", ox + 24, 18, 200, 20, 12, Hud.Dim);
+            Hud.Text(hint, ox + 24, 34, ow - 40, 36, 20, Hud.Ink, TextAnchor.MiddleLeft, true);
+            Hud.Text("공항 번호 " + sim.Port.Seed + "   ·   Tab 탑승권   ·   P 일시정지   ·   R 다시", 16, Hud.H - 26, 500, 22, 12, Hud.Dim, TextAnchor.MiddleLeft);
+            if (target != null && !me.Boarded && phase == Phase.Play && sim.Mini == null)
+            {
+                float far = Mathf.Sqrt((target.X - me.X) * (target.X - me.X) + (target.Z - me.Z) * (target.Z - me.Z));
+                Hud.Waypoint(Cam, new Vector3(target.X, 2.3f, target.Z), Mathf.RoundToInt(far) + "m", Hud.Good);
+            }
             if (sim.ToastT > 0)
             {
                 Hud.Rect(w / 2 - 300, Hud.H - 90, 600, 36, new Color(0.84f, 0.15f, 0.25f, 0.95f));
@@ -471,7 +485,7 @@ namespace PartyTrio.FinalCall
             }
             if (sim.BannerT > 0)
             {
-                Hud.Rect(w / 2 - 320, 90, 640, 48, Hud.Warn);
+                Hud.Card(w / 2 - 320, 90, 640, 48, Hud.Warn);
                 Hud.Text(sim.Banner, w / 2 - 320, 90, 640, 48, 21, Prim.Hex("#2a1c00"), TextAnchor.MiddleCenter, true);
             }
             if (urgent && phase == Phase.Play)
@@ -489,7 +503,7 @@ namespace PartyTrio.FinalCall
             var mi = sim.Mini;
             var m = mi.M;
             float mw = 460, mh = 160, x = (w - mw) / 2 + (mi.Err > 0 ? Random.Range(-6f, 6f) : 0), y = Hud.H - 290;
-            Hud.Rect(x - 2, y - 2, mw + 4, mh + 4, NeedColor(m.Need));
+            Hud.Card(x - 3, y - 3, mw + 6, mh + 6, NeedColor(m.Need));
             Hud.Rect(x, y, mw, mh, new Color(0.04f, 0.05f, 0.1f, 0.97f));
             Hud.Text(m.Label, x + 20, y + 10, 260, 30, 21, Color.white, TextAnchor.MiddleLeft, true);
             Hud.Text("X 나오기", x + mw - 120, y + 12, 100, 24, 13, Hud.Dim, TextAnchor.MiddleRight);

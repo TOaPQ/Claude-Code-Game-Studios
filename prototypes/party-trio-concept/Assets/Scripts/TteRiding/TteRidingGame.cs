@@ -46,16 +46,12 @@ namespace PartyTrio.TteRiding
 
         void Start()
         {
-            Cam.backgroundColor = Prim.Hex("#0b0e18");
             Cam.fieldOfView = 62f;
-            RenderSettings.ambientLight = new Color(0.45f, 0.47f, 0.62f);
-            RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = Prim.Hex("#0b0e18");
-            RenderSettings.fogStartDistance = 60; RenderSettings.fogEndDistance = 230;
-            Sun.color = new Color(0.75f, 0.8f, 1f);
-            Sun.intensity = 0.8f;
-            Sun.transform.rotation = Quaternion.Euler(55, 30, 0);
+            // dusk: low warm sun from behind-left, purple sky, fog that fades the far street into the horizon
+            Sun.color = new Color(1f, 0.72f, 0.55f);
+            Sun.intensity = 0.95f;
+            Sun.transform.rotation = Quaternion.Euler(30, 28, 0);
+            Look.Sky(Cam, Sun, Prim.Hex("#5b4bb0"), Prim.Hex("#3a2f66"), Prim.Hex("#141627"), 50f, 240f);
         }
 
         /// <summary>World position of a point on the road: s along it, d sideways.</summary>
@@ -105,7 +101,7 @@ namespace PartyTrio.TteRiding
                 Vector3 a = Pos(s, 0), b = Pos(s + 12, 0);
                 int slope = s < 0 || s >= cfg.Length ? 0 : sim.SlopeAt(s);
                 Color rc = slope > 0 ? Prim.Hex("#33202e") : slope < 0 ? Prim.Hex("#1c2748") : Prim.Hex("#1a1f33");
-                var seg = Prim.Box(root, "road", Vector3.zero, Vector3.one, rc).transform;
+                var seg = Look.Skin(Prim.Box(root, "road", Vector3.zero, Vector3.one, rc), rc, Look.Asphalt, 5, 6).transform;
                 Prim.Stretch(seg, a + Vector3.down * 0.1f, b + Vector3.down * 0.1f, 1f);
                 seg.localScale = new Vector3(hw * 2 * Side, 0.2f, seg.localScale.z + 0.05f);
                 Prim.Stretch(Prim.Box(root, "edgeL", Vector3.zero, Vector3.one, Prim.Hex("#ff5db1"), 2f).transform, Pos(s, -hw) + Vector3.up * 0.1f, Pos(s + 12, -hw) + Vector3.up * 0.1f, 0.18f);
@@ -133,11 +129,16 @@ namespace PartyTrio.TteRiding
                         Prim.Box(root, "lit", new Vector3(p.x - side * (w / 2 + 0.03f), p.y + h * (0.3f + 0.5f * (float)rng.NextDouble()), p.z), new Vector3(0.06f, 1.4f, 5.5f), wc, 1f);
                     }
             }
-            // street lamps and trees along both kerbs (skipped when the models are missing)
+            // pavements, street lamps and trees along both kerbs (lamps and trees are skipped when the models are missing)
             idx = 0;
-            for (float s = 0; s < cfg.Length + 100; s += 12, idx++)
+            Color pave = Prim.Hex("#3b4163");
+            for (float s = -24; s < cfg.Length + 200; s += 12, idx++)
                 for (int side = -1; side <= 1; side += 2)
                 {
+                    var walk = Look.Skin(Prim.Box(root, "pavement", Vector3.zero, Vector3.one, pave), pave, Look.Tiles, 1, 2).transform;
+                    Prim.Stretch(walk, Pos(s, side * (hw + 62)) + Vector3.up * 0.02f, Pos(s + 12, side * (hw + 62)) + Vector3.up * 0.02f, 1f);
+                    walk.localScale = new Vector3(6f, 0.3f, walk.localScale.z + 0.05f);
+                    if (s < 0 || s > cfg.Length + 100) continue;
                     Quaternion along = Quaternion.LookRotation(Pos(s + 6, 0) - Pos(s - 6, 0));
                     if (idx % 4 == (side > 0 ? 0 : 2))
                     {

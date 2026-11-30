@@ -37,11 +37,10 @@ namespace PartyTrio.ChainDelivery
 
         void Start()
         {
-            Cam.backgroundColor = Prim.Hex("#080a14");
             Cam.fieldOfView = 50f;
-            RenderSettings.ambientLight = new Color(0.42f, 0.45f, 0.6f);
             Sun.color = new Color(0.8f, 0.85f, 1f);
             Sun.intensity = 0.9f;
+            Look.Sky(Cam, Sun, Prim.Hex("#3a4bb0"), Prim.Hex("#1a1f44"), Prim.Hex("#0c0f1c"), 70f, 320f);
             Sun.transform.rotation = Quaternion.Euler(62, 20, 0);
             Cam.transform.position = new Vector3(0, 14, -40);
             Cam.transform.rotation = Quaternion.Euler(8, 0, 0);
@@ -69,9 +68,10 @@ namespace PartyTrio.ChainDelivery
             var root = transform;
             Color wall = Prim.Hex("#10152a");
             Prim.Box(root, "ground", new Vector3(0, -0.5f, 0), new Vector3(X * 2 + 60, 1, Z * 2 + 40), Prim.Hex("#0c0f1c"));
-            Prim.Box(root, "left", new Vector3(-X - 10, top / 2, 0), new Vector3(20, top, Z * 2), wall);
-            Prim.Box(root, "right", new Vector3(X + 10, top / 2, 0), new Vector3(20, top, Z * 2), wall);
-            Prim.Box(root, "back", new Vector3(0, top / 2, Z + 5), new Vector3(X * 2 + 40, top, 10), Prim.Hex("#0d1122"));
+            wall = Prim.Hex("#2a3152");
+            Look.Skin(Prim.Box(root, "left", new Vector3(-X - 10, top / 2, 0), new Vector3(20, top, Z * 2), wall), wall, Look.Concrete, 4, top / 6f);
+            Look.Skin(Prim.Box(root, "right", new Vector3(X + 10, top / 2, 0), new Vector3(20, top, Z * 2), wall), wall, Look.Concrete, 4, top / 6f);
+            Look.Skin(Prim.Box(root, "back", new Vector3(0, top / 2, Z + 5), new Vector3(X * 2 + 40, top, 10), Prim.Hex("#222a4a")), Prim.Hex("#222a4a"), Look.Concrete, 10, top / 6f);
             // lit windows on the back wall and neon edges on the side walls
             var rng = new System.Random(11);
             for (float h = 4; h < top - 4; h += 5.5f)

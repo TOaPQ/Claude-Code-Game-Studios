@@ -468,7 +468,7 @@ namespace PartyTrio.TteRiding
             Hud.Text("속도 " + Mathf.RoundToInt(sim.Speed * 1.2f) + " km/h   ·   1~3 자리 바꾸기   ·   P 일시정지   ·   R 다시", 36, y0 + 72, 600, 20, 12, Hud.Dim);
             // the next surprise, as soon as it can be seen: what it is and how far
             var nh = sim.Next();
-            if (nh != null && sim.Seen(nh) && sim.MsgT <= 0 && phase == Phase.Play)
+            if (nh != null && sim.Seen(nh) && phase == Phase.Play)   // a message (boost, chain) must not hide the warning: it sits below it now
             {
                 float dist = Mathf.Max(0, (nh.S - sim.S) * Fwd);
                 Color wc = dist < 12 ? Hud.Bad : Hud.Warn;
@@ -478,8 +478,8 @@ namespace PartyTrio.TteRiding
             }
             if (sim.MsgT > 0)
             {
-                Hud.Rect(w / 2 - 260, 130, 520, 46, Hud.Panel);
-                Hud.Text(sim.Msg, w / 2 - 260, 130, 520, 46, 24, Color.white, TextAnchor.MiddleCenter, true);
+                Hud.Rect(w / 2 - 260, 218, 520, 42, Hud.Panel);
+                Hud.Text(sim.Msg, w / 2 - 260, 218, 520, 42, 22, Color.white, TextAnchor.MiddleCenter, true);
             }
             if (sim.Boost) Hud.Text("셋이 딱 맞는 중  가속!", 0, 184, w, 30, 19, Prim.Hex("#7df9ff"), TextAnchor.MiddleCenter, true);
             if (paused) Hud.Text("일시정지 (P로 계속)", 0, 320, w, 60, 40, Hud.Ink, TextAnchor.MiddleCenter, true);

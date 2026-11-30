@@ -66,6 +66,14 @@ namespace CoinPusher
         public static Material Named(string slot)
         {
             string s = slot.ToLowerInvariant();
+            // parts added from the reference photos (tools/REFERENCES.md)
+            if (s.Contains("mirror")) return Mat(Hex("#dfe6f2"), 1f, 0.96f);
+            if (s.Contains("alu")) return Mat(Hex("#aab0ba"), 1f, 0.55f);
+            if (s.Contains("ledred")) return Mat(Hex("#ff2a2a"), 0f, 0.4f, 1.2f);
+            if (s.Contains("printyellow")) return Mat(Hex("#f2b01e"), 0f, 0.75f);
+            if (s.Contains("printred")) return Mat(Hex("#c8162f"), 0f, 0.75f);
+            if (s.Contains("printblue")) return Mat(Hex("#141a4a"), 0.1f, 0.7f);
+            if (s.Contains("printpurple")) return Mat(Hex("#3a1d6e"), 0.1f, 0.7f);
             if (s.Contains("ledpink")) return Mat(Hex("#ff4f9a"), 0f, 0.4f, 1.3f);
             if (s.Contains("ledcyan")) return Mat(Hex("#3fe6d6"), 0f, 0.4f, 1.3f);
             if (s.Contains("ledgold")) return Mat(Hex("#ffc640"), 0f, 0.4f, 1.3f);
@@ -106,7 +114,7 @@ namespace CoinPusher
         }
 
         static Material feltMat;
-        /// <summary>Green baize with a printed diamond lattice and a gold border. One copy covers a whole face.</summary>
+        /// <summary>The playfield bed: dark glossy laminate with a printed lattice and a yellow border, as on real machines. One copy covers a whole face.</summary>
         static Material Felt()
         {
             if (feltMat != null) return feltMat;
@@ -116,7 +124,7 @@ namespace CoinPusher
                 felt = new Texture2D(n, n, TextureFormat.RGB24, true);
                 var rnd = new System.Random(7);
                 var px = new Color[n * n];
-                Color a = Hex("#0b5a44"), b = Hex("#12745a"), line = Hex("#2aa37f"), gold = Hex("#d9b24c");
+                Color a = Hex("#12173a"), b = Hex("#18204c"), line = Hex("#2c3c8c"), gold = Hex("#e0b040");
                 for (int y = 0; y < n; y++)
                     for (int x = 0; x < n; x++)
                     {
@@ -134,7 +142,7 @@ namespace CoinPusher
             feltMat = NewMat();
             feltMat.color = Color.white;
             feltMat.mainTexture = felt;
-            if (feltMat.HasProperty("_Glossiness")) feltMat.SetFloat("_Glossiness", 0.08f);
+            if (feltMat.HasProperty("_Glossiness")) feltMat.SetFloat("_Glossiness", 0.72f); // real beds are glossy laminate, not felt
             return feltMat;
         }
 
@@ -196,14 +204,16 @@ namespace CoinPusher
             string s = slot.ToLowerInvariant();
             if (plain)
             {
-                if (type == "copper") c = Hex("#e0914e");
-                if (s.Contains("emblem")) return Mat(Color.Lerp(c, Color.white, 0.35f), 1f, 0.9f);
-                if (s.Contains("enamel")) return Mat(c * 0.82f + new Color(0, 0, 0, 1), 1f, 0.62f);
-                return Mat(c, 1f, 0.84f);
+                if (type == "copper") c = Hex("#c9713a");
+                if (type == "silver") c = Hex("#a4abb8"); // satin nickel, not a mirror: mirror-bright silver blew out to white in a pile
+                if (s.Contains("emblem")) return Mat(Color.Lerp(c, Color.white, 0.1f), 1f, 0.74f);
+                if (s.Contains("enamel")) return Mat(c * 0.8f + new Color(0, 0, 0, 1), 1f, 0.5f);
+                return Mat(c, 1f, 0.7f);
             }
-            if (s.Contains("emblem")) return Mat(Hex("#fff0b8"), 1f, 0.9f, 0.12f);
-            if (s.Contains("enamel")) return Mat(c, 0.15f, 0.93f, 0.1f);
-            return Mat(Hex("#edbf52"), 1f, 0.86f);
+            // special coins are coloured plastic chips with a gold-foil print, like real pusher chips
+            if (s.Contains("emblem")) return Mat(Hex("#f6d57a"), 1f, 0.8f);
+            if (s.Contains("enamel")) return Mat(c * 0.85f + new Color(0, 0, 0, 1), 0f, 0.85f, 0.08f);
+            return Mat(c, 0f, 0.8f);
         }
 
         /// <summary>The visible coin mesh (Blender model, or a generated disc if the file is missing).</summary>

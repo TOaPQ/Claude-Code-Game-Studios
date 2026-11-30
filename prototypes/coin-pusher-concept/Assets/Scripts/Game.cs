@@ -125,7 +125,7 @@ namespace CoinPusher
             sun = NewLight("Sun", LightType.Directional, Art.Hex("#fff2dd"), 0.6f);
             sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.75f;
             sun.transform.rotation = Quaternion.Euler(58, -22, 0);
-            lampA = NewLight("LampWarm", LightType.Point, Art.Hex("#ffe2b4"), 2.1f); lampA.range = 34; lampA.transform.position = new Vector3(0, 9, 9);
+            lampA = NewLight("LampWarm", LightType.Point, Art.Hex("#ffe2b4"), 1.55f); lampA.range = 34; lampA.transform.position = new Vector3(0, 9, 9);
             lampB = NewLight("LampPink", LightType.Point, Art.Hex("#ff5d8f"), 1.1f); lampB.range = 26; lampB.transform.position = new Vector3(-10, 5, 15);
             lampC = NewLight("LampCyan", LightType.Point, Art.Hex("#4be0c8"), 1.1f); lampC.range = 26; lampC.transform.position = new Vector3(10, 5, 15);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;

@@ -63,7 +63,7 @@ Shader "Hidden/CoinPusher/Post"
         half4 fragFinal(v2f i) : SV_Target
         {
             half3 c = tex2D(_MainTex, i.uv).rgb;
-            c += tex2D(_BloomTex, i.uv2).rgb * _Params.y;
+            c += min(tex2D(_BloomTex, i.uv2).rgb, 2.5) * _Params.y; // a heap of bright coins adds glow, never a white sheet
             c *= _Exposure;
             float2 q = i.uv - 0.5;
             c *= saturate(1 - dot(q, q) * _Params.z);

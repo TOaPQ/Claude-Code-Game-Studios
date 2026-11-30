@@ -12,7 +12,7 @@ namespace CoinPusher
     [RequireComponent(typeof(Camera))]
     public class PostFx : MonoBehaviour
     {
-        public float threshold = 1.35f, intensity = 0.32f, vignette = 0.85f, saturation = 1.08f, exposure = 1.1f;
+        public float threshold = 1.5f, intensity = 0.32f, vignette = 0.85f, saturation = 1.08f, exposure = 1.1f;
         public int iterations = 3;
 
         /// <summary>Extra bloom for big moments (fever, payouts); fades back on its own.</summary>

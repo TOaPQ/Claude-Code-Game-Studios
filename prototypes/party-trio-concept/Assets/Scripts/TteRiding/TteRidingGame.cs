@@ -295,21 +295,21 @@ namespace PartyTrio.TteRiding
             var cfg = sim.Cfg;
             Color dark = new Color(0.14f, 0.16f, 0.27f);
             // top: distance, time, bike health
-            Hud.Rect(0, 0, w, 100, Hud.Panel);
-            Hud.Bar(20, 14, w - 420, 14, sim.S / cfg.Length, dark, Hud.Warn);
+            Hud.Card(10, 6, w - 20, 92, Hud.Panel);
+            Hud.Bar(24, 16, w - 424, 10, sim.S / cfg.Length, dark, Hud.Warn);
             Hud.Text("남은 거리 " + Mathf.Max(0, Mathf.CeilToInt((cfg.Length - sim.S) * Fwd / 10) * 10) + "m", w - 390, 8, 150, 24, 15, Hud.Dim);
             float left = Mathf.Max(0, cfg.TimeLimit - sim.T);
             Hud.Text("남은 시간", w - 240, 8, 70, 24, 13, Hud.Dim);
             Hud.Text(Hud.Clock(left), w - 170, 2, 70, 34, 24, left < 25 ? Hud.Bad : Hud.Ink, TextAnchor.MiddleLeft, true);
             for (int i = 0; i < cfg.Hp; i++) Hud.Rect(w - 95 + i * 17, 14, 12, 12, i < sim.Hp ? Hud.Bad : dark);
             float[] st = sim.Lights();
-            float cw = (w - 60) / 3;
+            float cw = (w - 68) / 3;
             for (int i = 0; i < 3; i++)
             {
-                float x = 20 + i * (cw + 10);
+                float x = 24 + i * (cw + 10);
                 bool me = i == sim.Role;
-                Hud.Rect(x, 44, cw, 46, me ? new Color(0.11f, 0.14f, 0.25f) : new Color(0.07f, 0.09f, 0.15f));
-                if (me) Hud.Rect(x, 44, 5, 46, Prim.Hex(RoleHex[i]));
+                Hud.Card(x, 42, cw, 48, me ? new Color(0.14f, 0.18f, 0.33f) : new Color(0.08f, 0.1f, 0.18f), false);
+                if (me) Hud.Rect(x + 6, 52, 4, 28, Prim.Hex(RoleHex[i]));
                 Hud.Text((i + 1) + " " + RoleName[i], x + 16, 46, 120, 24, 17, Prim.Hex(RoleHex[i]), TextAnchor.MiddleLeft, true);
                 Hud.Text(me ? "나" : "컴퓨터", x + 16, 68, 100, 20, 12, Hud.Dim);
                 Hud.Bar(x + 130, 62, cw - 180, 8, Mathf.Max(0.04f, st[i]), dark, Light(st[i]));
@@ -319,12 +319,12 @@ namespace PartyTrio.TteRiding
             int r = sim.Role;
             Color col = Prim.Hex(RoleHex[r]);
             float y0 = Hud.H - 124;
-            Hud.Rect(0, y0, w, 100, Hud.Panel);
-            Hud.Rect(0, y0, 8, 100, col);
+            Hud.Card(10, y0, w - 20, 100, Hud.Panel);
+            Hud.Rect(18, y0 + 14, 5, 72, col);
             int slope = sim.SlopeAt(sim.S), ideal = sim.IdealGear(slope);
             string slopeName = slope > 0 ? "오르막" : slope < 0 ? "내리막" : "평지";
             string todo = "";
-            float px = w - 420;
+            float px = w - 440;
             if (r == RideSim.Steer)
             {
                 todo = Mathf.Abs(sim.D) > cfg.HalfWidth ? "길 안쪽으로 돌아가기!" : "← → 로 차를 피하기. 멈출 수 없으니 미리";
@@ -357,14 +357,14 @@ namespace PartyTrio.TteRiding
                     slope > 0 ? Hud.Bad : slope < 0 ? Prim.Hex("#7aa2ff") : Hud.Ink, TextAnchor.MiddleLeft, true);
                 for (int g = 1; g <= 3; g++)
                 {
-                    Hud.Rect(px + (g - 1) * 70, y0 + 36, 60, 34, g == sim.Gear ? col : dark);
+                    Hud.Card(px + (g - 1) * 70, y0 + 36, 60, 34, g == sim.Gear ? col : dark, false);
                     Hud.Text(g + "단", px + (g - 1) * 70, y0 + 36, 60, 34, 17, g == sim.Gear ? Color.black : Hud.Dim, TextAnchor.MiddleCenter, true);
                 }
                 Hud.Text("오르막 1단 · 평지 2단 · 내리막 3단", px + 215, y0 + 40, 220, 24, 12, Hud.Dim);
             }
-            Hud.Text("내 자리: " + RoleName[r] + "  ·  지금 할 일", 28, y0 + 8, 400, 20, 13, Hud.Dim);
-            Hud.Text(todo, 28, y0 + 30, px - 60, 36, 24, Hud.Ink, TextAnchor.MiddleLeft, true);
-            Hud.Text("속도 " + Mathf.RoundToInt(sim.Speed * 1.2f) + " km/h   ·   1~3 자리 바꾸기   ·   P 일시정지   ·   R 다시", 28, y0 + 72, 600, 20, 12, Hud.Dim);
+            Hud.Text("내 자리: " + RoleName[r] + "  ·  지금 할 일", 36, y0 + 8, 400, 20, 13, Hud.Dim);
+            Hud.Text(todo, 36, y0 + 30, px - 60, 36, 24, Hud.Ink, TextAnchor.MiddleLeft, true);
+            Hud.Text("속도 " + Mathf.RoundToInt(sim.Speed * 1.2f) + " km/h   ·   1~3 자리 바꾸기   ·   P 일시정지   ·   R 다시", 36, y0 + 72, 600, 20, 12, Hud.Dim);
             if (sim.MsgT > 0)
             {
                 Hud.Rect(w / 2 - 260, 130, 520, 46, Hud.Panel);

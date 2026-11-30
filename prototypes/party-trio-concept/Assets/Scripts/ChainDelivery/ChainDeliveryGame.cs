@@ -285,6 +285,7 @@ namespace PartyTrio.ChainDelivery
             var cfg = sim.Cfg;
             // height bar
             float bh = 480, bx = 34, by = 130;
+            Hud.Card(bx - 22, by - 34, 58, bh + 68, Hud.Panel);
             Hud.Rect(bx, by, 14, bh, new Color(0.1f, 0.13f, 0.22f));
             float f = Mathf.Clamp01(sim.Cargo.P.Y / cfg.Goal);
             Hud.Rect(bx, by + bh * (1 - f), 14, bh * f, Prim.Hex("#39d5ff"));
@@ -300,9 +301,10 @@ namespace PartyTrio.ChainDelivery
             Hud.Text(sim.HintNow(), px + 18, 36, pw - 150, 34, 21, anyDead ? Hud.Bad : Hud.Ink, TextAnchor.MiddleLeft, true);
             Hud.Text("시간", px + pw - 120, 18, 100, 20, 13, Hud.Dim, TextAnchor.MiddleRight);
             Hud.Text(Hud.Clock(sim.T), px + pw - 120, 36, 100, 34, 24, Hud.Ink, TextAnchor.MiddleRight, true);
-            Hud.Text("짐 상태", w - 150, 96, 120, 20, 13, Hud.Dim);
+            Hud.Card(w - 166, 88, 150, 60, Hud.Panel);
+            Hud.Text("짐 상태", w - 150, 94, 120, 20, 13, Hud.Dim);
             for (int i = 0; i < cfg.CargoHp; i++)
-                Hud.Rect(w - 150 + i * 22, 120, 17, 17, i < sim.CargoHp ? Prim.Hex("#c79a55") : new Color(0.16f, 0.19f, 0.31f));
+                Hud.Rect(w - 150 + i * 22, 119, 17, 17, i < sim.CargoHp ? Prim.Hex("#c79a55") : new Color(0.16f, 0.19f, 0.31f));
             for (int i = 0; i < sim.Drones.Count; i++)
             {
                 var d = sim.Drones[i];

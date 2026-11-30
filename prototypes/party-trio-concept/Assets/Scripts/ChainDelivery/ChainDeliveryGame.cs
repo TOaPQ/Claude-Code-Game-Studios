@@ -123,10 +123,17 @@ namespace PartyTrio.ChainDelivery
                 }
                 else
                 {
-                    go = Prim.Box(root, "electric", U(e.Center), U(e.Size), Prim.Hex("#ff3b5c"), 0.8f);
+                    // seen edge-on a curtain is a sliver, so it is drawn at least 1.1 m thick
+                    Vector3 vs = U(e.Size);
+                    if (e.MoveAmp <= 0) vs.x = Mathf.Max(vs.x, 1.1f);
+                    go = Prim.Box(root, "electric", U(e.Center), vs, Prim.Hex("#ff3b5c"), 0.8f);
                     if (e.MoveAmp <= 0)
-                        for (int k = -1; k <= 1; k += 2)   // emitter posts on both kerbs make a curtain read as a gate
-                            Prim.Box(root, "post", new Vector3(e.Center.X, e.Center.Y, k * (Z + 0.3f)), new Vector3(0.9f, e.Size.Y, 0.5f), Prim.Hex("#55597a"));
+                    {
+                        // a full post on the far kerb only: one on the near kerb would hide the curtain from the side camera
+                        Prim.Box(root, "post", new Vector3(e.Center.X, e.Center.Y, Z + 0.3f), new Vector3(1.6f, e.Size.Y + 1.2f, 0.5f), Prim.Hex("#55597a"));
+                        for (int k = -1; k <= 1; k += 2)   // yellow emitter heads mark the gate even while the power is off
+                            Prim.Box(root, "emitter", new Vector3(e.Center.X, e.Center.Y + k * (e.Size.Y / 2 + 0.35f), 0), new Vector3(2.2f, 0.7f, Z * 2 + 0.6f), Prim.Hex("#ffd23f"), 0.5f);
+                    }
                 }
                 hazardGo.Add(go);
             }
@@ -248,7 +255,7 @@ namespace PartyTrio.ChainDelivery
                 {
                     go.transform.position = U(e.CenterAt(t));
                     bool on = e.On(t);
-                    Prim.Paint(go, on ? Prim.Hex("#ff3b5c") : Prim.Hex("#3a1c2a"), on ? 0.8f : 0f);
+                    Prim.Paint(go, on ? Prim.Hex("#ff3b5c") : Prim.Hex("#7a4460"), on ? 0.8f : 0.1f);
                 }
             }
             for (int i = 0; i < gusts.Count; i++)
@@ -339,7 +346,7 @@ namespace PartyTrio.ChainDelivery
                     Hud.WorldLabel(Cam, U(e.Center) + Vector3.up * 1.2f, "꺼짐 " + e.OffFor(sim.T).ToString("0.0"), 14, Hud.Dim);
             Hud.WorldLabel(Cam, new Vector3(cfg.Goal + 10, cfg.RoofH + 3f, 0), "옥상 착륙장", 18, Hud.Good);
             if (sim.PeakBack > 10)
-                Hud.Text("가장 크게 밀려난 거리 " + Mathf.RoundToInt(sim.PeakBack) + "m", w - 330, Hud.H - 54, 310, 22, 14, Hud.Bad, TextAnchor.MiddleRight);
+                Hud.Chip(w - 250, Hud.H - 58, 230, 28, "가장 크게 밀려난 거리 " + Mathf.RoundToInt(sim.PeakBack) + "m", new Color(0.08f, 0.09f, 0.16f, 0.88f), Hud.Bad, 14);
             if (paused) Hud.Text("일시정지 (P로 계속)", 0, 320, w, 60, 40, Hud.Ink, TextAnchor.MiddleCenter, true);
             if (phase == Phase.End)
             {

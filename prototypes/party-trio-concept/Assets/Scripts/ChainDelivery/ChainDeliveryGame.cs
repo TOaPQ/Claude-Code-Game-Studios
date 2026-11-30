@@ -8,7 +8,7 @@ using N = System.Numerics;
 namespace PartyTrio.ChainDelivery
 {
     /// <summary>
-    /// 사슬 배달: draws ChainSim with primitives and feeds it keyboard input.
+    /// 사슬 배달: draws ChainSim (drones roped to a tray, loose cargo on top) and feeds it keyboard input.
     /// Nothing here is animated by clips; rotors and tilt are set in code.
     /// </summary>
     public class ChainDeliveryGame : MiniGame
@@ -28,10 +28,10 @@ namespace PartyTrio.ChainDelivery
         readonly List<Transform[]> rotorT = new List<Transform[]>();
         readonly List<GameObject> droneBody = new List<GameObject>();
         readonly List<GameObject> chainGo = new List<GameObject>();
-        readonly List<GameObject> tetherGo = new List<GameObject>();
         readonly List<GameObject> hazardGo = new List<GameObject>();
         readonly List<Transform> gusts = new List<Transform>();
-        Transform cargoT;
+        Transform cargoT, trayT;
+        float tumble;
         GameObject cargoBox;
 
         static Vector3 U(N.Vector3 v) { return new Vector3(v.X, v.Y, v.Z); }
@@ -50,7 +50,7 @@ namespace PartyTrio.ChainDelivery
         void Begin()
         {
             ClearWorld();
-            droneT.Clear(); rotorT.Clear(); droneBody.Clear(); chainGo.Clear(); tetherGo.Clear(); hazardGo.Clear(); gusts.Clear();
+            droneT.Clear(); rotorT.Clear(); droneBody.Clear(); chainGo.Clear(); hazardGo.Clear(); gusts.Clear();
             sim = new ChainSim(new ChainConfig(), droneCount) { TwoPlayer = twoPlayer };
             sim.OnShock = i =>
             {
@@ -153,7 +153,18 @@ namespace PartyTrio.ChainDelivery
 
             cargoT = new GameObject("cargo").transform;
             cargoT.SetParent(root, false);
-            float cs = cfg.CargoR * 1.7f;
+            trayT = new GameObject("tray").transform;
+            trayT.SetParent(root, false);
+            float tx = cfg.TrayHalfX * 2 + 0.5f, tz = cfg.TrayHalfZ * 2 + 0.5f;
+            Prim.Box(trayT, "plate", new Vector3(0, -0.1f, 0), new Vector3(tx, 0.2f, tz), Prim.Hex("#d9dcec"));
+            Prim.Box(trayT, "stripe", new Vector3(0, 0.01f, 0), new Vector3(1.7f, 0.02f, 1.7f), Prim.Hex("#7dff9b"), 0.5f);   // where the cargo started
+            for (int k = -1; k <= 1; k += 2)   // warning edges: past these the cargo is gone
+            {
+                Prim.Box(trayT, "edgeX", new Vector3(k * (tx / 2 - 0.12f), 0.01f, 0), new Vector3(0.24f, 0.03f, tz), Prim.Hex("#ff3b5c"), 0.6f);
+                Prim.Box(trayT, "edgeZ", new Vector3(0, 0.01f, k * (tz / 2 - 0.12f)), new Vector3(tx, 0.03f, 0.24f), Prim.Hex("#ff3b5c"), 0.6f);
+            }
+            tumble = 0;
+            float cs = cfg.CargoHalf * 2f;
             cargoBox = Models.Spawn(cargoT, "crate", Vector3.zero, Prim.Hex("#c79a55"));
             if (cargoBox != null) cargoBox.transform.localScale = Vector3.one * cs;
             else
@@ -166,7 +177,7 @@ namespace PartyTrio.ChainDelivery
             {
                 var t = new GameObject("drone" + i).transform;
                 t.SetParent(root, false);
-                t.localScale = Vector3.one * 1.7f;   // drawn larger than the sim body: from the side camera the true size was too small to follow
+                t.localScale = Vector3.one * 1.15f;
                 Color c = Prim.Hex(DroneHex[i]);
                 var model = Models.Spawn(t, "drone", Vector3.zero, c, 0f, 0.6f);
                 if (model != null) droneBody.Add(model);
@@ -186,7 +197,6 @@ namespace PartyTrio.ChainDelivery
                 }
                 droneT.Add(t); rotorT.Add(rs);
                 chainGo.Add(Prim.Box(root, "chain" + i, Vector3.zero, Vector3.one, Hud.Good, 1f));
-                if (i > 0) tetherGo.Add(Prim.Box(root, "tether" + i, Vector3.zero, Vector3.one, Hud.Good, 1f));
             }
         }
 
@@ -275,7 +285,10 @@ namespace PartyTrio.ChainDelivery
                 gusts[i].position = new Vector3(w.X0 + 2 + gx, 3 + gy, -cfg.HalfZ + 1 + (i * 37 % 10));
             }
             Vector3 cp = U(sim.Cargo.P);
-            cargoT.position = cp;
+            Quaternion trayRot = Quaternion.LookRotation(U(sim.TrayW), U(sim.TrayN));
+            trayT.SetPositionAndRotation(U(sim.TrayC), trayRot);
+            if (sim.Dropped) tumble += Time.deltaTime * 260f;
+            cargoT.SetPositionAndRotation(cp, sim.Dropped ? trayRot * Quaternion.Euler(tumble, 0, tumble * 0.6f) : trayRot);
             bool flash = sim.Cargo.Imm > 0 && Mathf.Sin(t * 30) > 0;
             Models.Tint(cargoBox, flash ? Prim.Hex("#ff8fa3") : Prim.Hex("#c79a55"), flash ? 1.5f : 0f);
             float sum = 0;
@@ -290,26 +303,20 @@ namespace PartyTrio.ChainDelivery
                     : Quaternion.Euler(Mathf.Clamp(v.z * 1.5f, -25, 25), 0, Mathf.Clamp(-v.x * 1.5f, -25, 25));
                 Models.Tint(droneBody[i], dead ? Prim.Hex("#555b78") : Prim.Hex(DroneHex[i]), dead ? 0f : 0.6f);
                 foreach (var r in rotorT[i]) r.localRotation = Quaternion.Euler(0, dead ? 0 : t * 2400f, 0);
-                float dist = (p - cp).magnitude, ten = Mathf.Clamp01((dist / cfg.Link - 0.8f) / 0.2f);
-                Prim.Stretch(chainGo[i].transform, p, cp, 0.16f);
-                Prim.Paint(chainGo[i], ten > 0.66f ? Hud.Bad : ten > 0.33f ? Hud.Warn : Hud.Good, 1.2f);
+                // rope to this drone's corner of the tray: grey while slack, bright once it carries weight
+                Vector3 corner = U(sim.Points[i].P);
+                bool taut = (p - corner).magnitude > cfg.Rope * 0.985f;
+                Prim.Stretch(chainGo[i].transform, p, corner, 0.1f);
+                Prim.Paint(chainGo[i], taut ? Prim.Hex(DroneHex[i]) : Prim.Hex("#8a90ad"), taut ? 0.9f : 0f);
                 sum += p.y;
             }
-            // neighbouring drones are chained to each other as well
-            for (int i = 0; i + 1 < sim.Drones.Count; i++)
-            {
-                Vector3 a = droneT[i].position, b = droneT[i + 1].position;
-                float ten = Mathf.Clamp01(((a - b).magnitude / cfg.Tether - 0.8f) / 0.2f);
-                Prim.Stretch(tetherGo[i].transform, a, b, 0.12f);
-                Prim.Paint(tetherGo[i], ten > 0.66f ? Hud.Bad : ten > 0.33f ? Hud.Warn : Hud.Good, 1.2f);
-            }
             // side-on camera that travels along the street a little ahead of the group
-            float target = Mathf.Clamp((sum / sim.Drones.Count + cp.y) / 2, 9f, cfg.Top - 12f);
+            float target = Mathf.Clamp((sum / sim.Drones.Count + sim.TrayC.Y) / 2, 7f, cfg.Top - 10f);
             camH = Mathf.Lerp(camH, target, 1 - Mathf.Exp(-Time.deltaTime * 3));
-            camX = Mathf.Lerp(camX, cp.x + 7f, 1 - Mathf.Exp(-Time.deltaTime * 4));
+            camX = Mathf.Lerp(camX, sim.TrayC.X + 6f, 1 - Mathf.Exp(-Time.deltaTime * 4));
             if (shake > 0) shake = Mathf.Max(0, shake - Time.deltaTime * 2);
             Vector3 jitter = Random.insideUnitSphere * shake;
-            Vector3 eye = new Vector3(camX, camH + 5, -cfg.HalfZ - 30);
+            Vector3 eye = new Vector3(camX, camH + 7, -cfg.HalfZ - 24);   // close and a little above, so the tray top and the cargo on it can be read
             Cam.transform.position = eye + jitter;
             Cam.transform.rotation = Quaternion.LookRotation(new Vector3(camX, camH, 0) - eye);
         }
@@ -324,10 +331,10 @@ namespace PartyTrio.ChainDelivery
             Hud.Card(bx - 20, by - 14, bw + 40, 50, Hud.Panel);
             float span = cfg.Goal + 10;
             Hud.Rect(bx, by + 14, bw, 8, new Color(0.1f, 0.13f, 0.22f));
-            Hud.Rect(bx, by + 14, bw * Mathf.Clamp01(sim.Cargo.P.X / span), 8, Prim.Hex("#39d5ff"));
+            Hud.Rect(bx, by + 14, bw * Mathf.Clamp01(sim.Far / span), 8, Prim.Hex("#39d5ff"));
             Hud.Rect(bx + bw * Mathf.Clamp01(sim.Far / span) - 1, by + 10, 2, 16, Hud.Dim);
             Hud.Text("출발", bx, by - 10, 60, 20, 12, Hud.Dim);
-            Hud.Text("착륙장까지 " + Mathf.Max(0, Mathf.RoundToInt(cfg.Goal - sim.Cargo.P.X)) + "m", bx, by - 10, bw, 20, 13, Hud.Ink, TextAnchor.MiddleCenter, true);
+            Hud.Text("착륙장까지 " + Mathf.Max(0, Mathf.RoundToInt(cfg.Goal - sim.Far)) + "m", bx, by - 10, bw, 20, 13, Hud.Ink, TextAnchor.MiddleCenter, true);
             Hud.Text("옥상", bx + bw - 60, by - 10, 60, 20, 12, Hud.Good, TextAnchor.MiddleRight, true);
             // hint
             float pw = Mathf.Min(820, w - 240), px = (w - pw) / 2;
@@ -353,8 +360,21 @@ namespace PartyTrio.ChainDelivery
                 if (!e.IsBar && e.Period > 0 && !e.On(sim.T) && Mathf.Abs(e.Center.X - camX) < 40)
                     Hud.WorldLabel(Cam, U(e.Center) + Vector3.up * 1.2f, "꺼짐 " + e.OffFor(sim.T).ToString("0.0"), 14, Hud.Dim);
             Hud.WorldLabel(Cam, new Vector3(cfg.Goal + 10, cfg.RoofH + 3f, 0), "옥상 착륙장", 18, Hud.Good);
-            if (sim.PeakBack > 10)
-                Hud.Chip(w - 250, Hud.H - 58, 230, 28, "가장 크게 밀려난 거리 " + Mathf.RoundToInt(sim.PeakBack) + "m", new Color(0.08f, 0.09f, 0.16f, 0.88f), Hud.Bad, 14);
+            // tilt gauge: the mark is where the cargo starts to slide
+            float slip = sim.SlipTilt, tilt = sim.Tilt, gx = w - 226, gy = 158, gw = 180;
+            Color tc = tilt > slip ? Hud.Bad : tilt > slip * 0.6f ? Hud.Warn : Hud.Good;
+            Hud.Card(w - 242, gy - 6, 226, 92, Hud.Panel);
+            Hud.Text("판 기울기", gx, gy, 100, 20, 13, Hud.Dim);
+            Hud.Text(tilt.ToString("0") + "°", gx + gw - 60, gy - 2, 60, 24, 18, tc, TextAnchor.MiddleRight, true);
+            Hud.Rect(gx, gy + 28, gw, 8, new Color(0.1f, 0.13f, 0.22f));
+            Hud.Rect(gx, gy + 28, gw * Mathf.Clamp01(tilt / (slip * 2)), 8, tc);
+            Hud.Rect(gx + gw / 2 - 1, gy + 24, 2, 16, Hud.Ink);
+            // where the cargo sits between the tray's two ends
+            Hud.Text("짐 위치", gx, gy + 44, 100, 20, 13, Hud.Dim);
+            float off = Mathf.Clamp(sim.CargoS / cfg.TrayHalfX, -1, 1), offZ = Mathf.Clamp01(Mathf.Abs(sim.CargoR) / cfg.TrayHalfZ);
+            float worst = Mathf.Max(Mathf.Abs(off), offZ);
+            Hud.Rect(gx, gy + 68, gw, 6, new Color(0.1f, 0.13f, 0.22f));
+            Hud.Rect(gx + gw / 2 + off * (gw / 2 - 6) - 6, gy + 63, 12, 16, worst > 0.7f ? Hud.Bad : worst > 0.35f ? Hud.Warn : Prim.Hex("#c79a55"));
             if (paused) Hud.Text("일시정지 (P로 계속)", 0, 320, w, 60, 40, Hud.Ink, TextAnchor.MiddleCenter, true);
             if (phase == Phase.End)
             {
@@ -363,9 +383,10 @@ namespace PartyTrio.ChainDelivery
                     rows.Add((i + 1) + "번 · " + (i == 0 ? "나" : (i == 1 && twoPlayer) ? "2P" : "컴퓨터") + " · " + sim.Drones[i].Zaps + "번");
                 float best = PlayerPrefs.GetFloat("chain_best_" + droneCount, 0);
                 string sub = sim.Won
-                    ? "걸린 시간 " + sim.T.ToString("0.0") + "초" + (best > 0 ? " (최고 기록 " + best.ToString("0.0") + "초)" : "") + ", 짐 상태 " + sim.CargoHp + "/" + cfg.CargoHp + ", 가장 크게 밀려난 거리 " + Mathf.RoundToInt(sim.PeakBack) + "m"
-                    : "착륙장까지 " + Mathf.Max(0, Mathf.RoundToInt(cfg.Goal - sim.Cargo.P.X)) + "m 남기고 짐이 전기에 " + cfg.CargoHp + "번 닿았습니다.";
-                int r = EndPanel(sim.Won ? "배달 완료!" : "짐이 망가졌습니다", sub, rows.ToArray(), sim.Won ? Hud.Good : Hud.Bad);
+                    ? "걸린 시간 " + sim.T.ToString("0.0") + "초" + (best > 0 ? " (최고 기록 " + best.ToString("0.0") + "초)" : "") + ", 짐 상태 " + sim.CargoHp + "/" + cfg.CargoHp
+                    : sim.Dropped ? "착륙장까지 " + Mathf.Max(0, Mathf.RoundToInt(cfg.Goal - sim.Far)) + "m 남기고 짐이 판에서 미끄러져 떨어졌습니다."
+                    : "착륙장까지 " + Mathf.Max(0, Mathf.RoundToInt(cfg.Goal - sim.Far)) + "m 남기고 짐이 전기에 " + cfg.CargoHp + "번 닿았습니다.";
+                int r = EndPanel(sim.Won ? "배달 완료!" : sim.Dropped ? "짐을 떨어뜨렸습니다" : "짐이 망가졌습니다", sub, rows.ToArray(), sim.Won ? Hud.Good : Hud.Bad);
                 if (r == 1) Begin();
                 if (r == 2) { ClearWorld(); phase = Phase.Setup; }
             }
@@ -377,7 +398,7 @@ namespace PartyTrio.ChainDelivery
             Hud.Rect(x, y, 720, 520, Hud.Panel);
             Hud.Rect(x + 16, y, 720 - 32, 5, Prim.Hex("#7dff9b"));   // inset: a full-width bar pokes out past the rounded corners
             Hud.Text("사슬 배달", x, y + 24, 720, 50, 38, Prim.Hex("#7dff9b"), TextAnchor.MiddleCenter, true);
-            Hud.Text("드론들이 무거운 짐 하나와 서로에게 사슬로 묶여 있습니다. 다 같이 들어야 짐이 뜨고, 한 대가 움직이면 나머지도 끌려갑니다. 건물 사이 거리를 따라 오른쪽 끝 옥상까지 나릅니다. 전기에 닿은 드론은 잠깐 꺼져서 매달립니다. 짐이 전기에 다섯 번 닿으면 실패입니다.",
+            Hud.Text("드론들이 판 하나의 모서리를 줄로 하나씩 잡고 있고, 짐은 그 판 위에 그냥 얹혀 있습니다. 한 대만 높아지거나 급하게 움직이면 판이 기울고 짐이 미끄러져 떨어집니다. 키는 짧게 톡톡 눌러 다 같이 수평을 맞추며, 건물 사이 거리를 따라 오른쪽 끝 옥상에 판을 내려놓으세요. 전기에 닿은 드론은 잠깐 꺼집니다.",
                 x + 40, y + 84, 640, 104, 16, Hud.Ink);
             Hud.Text("드론 수", x + 40, y + 196, 200, 24, 15, Hud.Dim);
             for (int n = 2; n <= 4; n++)

@@ -10,23 +10,37 @@ namespace PartyTrio.ChainDelivery
     public sealed class ChainConfig
     {
         public float Step = 1f / 120f;
-        /// <summary>Chain length between a drone and the cargo. Chains never stretch.</summary>
-        public float Link = 7f;
-        /// <summary>Chain length between neighbouring drones. Short, so it is taut most of the time and one drone's move drags the next.</summary>
-        public float Tether = 4.2f;
+        /// <summary>Rope length between a drone and its corner of the tray. Ropes never stretch.</summary>
+        public float Rope = 2.6f;
+        /// <summary>Half size of the tray along the street (x) and across it (z).</summary>
+        public float TrayHalfX = 2.4f, TrayHalfZ = 1.5f;
+        public float PointR = 0.25f;
         public float DroneR = 1f;
-        public float CargoR = 1.35f;
-        /// <summary>The cargo fails after this many electric hits.</summary>
+        /// <summary>Half size of the cargo box that rides loose on the tray.</summary>
+        public float CargoHalf = 0.7f;
+        /// <summary>Grip between cargo and tray. The cargo starts to slide when the tray tilts past atan(Mu), about 13 degrees.</summary>
+        public float Mu = 0.24f;
+        /// <summary>Tray weight carried by each drone, and the cargo's weight, with one drone weighing 1.</summary>
+        public float TrayMassPer = 0.12f, CargoMass = 0.45f;
+        /// <summary>The cargo also fails after this many electric hits.</summary>
         public int CargoHp = 5;
-        /// <summary>Share of total thrust needed to hover the cargo. Below 1 means spare lift.</summary>
-        public float Lift = 0.4f;
-        public float Thrust = 86f;
+        public float Thrust = 24f;
         public float Grav = 54f;
+        /// <summary>How fast a held key builds up to full thrust (per second). Low values make taps gentle.</summary>
+        public float Ramp = 2.2f;
+        /// <summary>Seconds a drone takes to trim its hover to the weight on its rope.</summary>
+        public float TrimTime = 0.2f;
+        /// <summary>Most sideways rope pull a drone trims out by itself.</summary>
+        public float SideTrim = 8f;
+        /// <summary>Seconds over which the tray's jolts are averaged before the cargo feels them.</summary>
+        public float JoltTime = 0.05f;
         /// <summary>Seconds a shocked drone stays off.</summary>
-        public float DeadTime = 2.5f;
+        public float DeadTime = 0.8f;
         /// <summary>Seconds of immunity after a drone turns back on.</summary>
         public float Immune = 1.2f;
         public float CargoImmune = 1.5f;
+        /// <summary>Seconds between the cargo leaving the tray and the round ending.</summary>
+        public float DropTime = 1.4f;
         /// <summary>Distance along the street (x) to the near edge of the landing roof.</summary>
         public float Goal = 300f;
         /// <summary>Height of the landing roof.</summary>
@@ -34,21 +48,27 @@ namespace PartyTrio.ChainDelivery
         /// <summary>The street runs from MinX to Goal + EndPad. Nothing can leave it.</summary>
         public float MinX = -14f;
         public float EndPad = 30f;
-        /// <summary>Flight ceiling. The route is flown sideways under it, not climbed.</summary>
+        /// <summary>Flight ceiling.</summary>
         public float Top = 40f;
         public float HalfZ = 6f;
-        /// <summary>Seconds each computer drone lags behind the one before it.</summary>
-        public float BotDelay = 0.36f;
-        public float DroneDamp = 0.955f;
+        /// <summary>Share of full thrust the built-in route flies with. Gentle enough to keep the cargo on.</summary>
+        public float AutoCap = 0.55f;
+        /// <summary>How hard computer drones chase their place, and how much of the leader's thrust they copy at once (0 to 1).</summary>
+        public float BotGain = 1.0f, BotAhead = 0.5f;
+        public float DroneDamp = 0.975f;
         public float DeadDamp = 0.995f;
-        public float CargoDamp = 0.985f;
-        public float WindForce = 34f;
+        public float TrayDamp = 0.99f;
+        public float WindForce = 12f;
     }
 
-    /// <summary>A drone or the cargo: a point mass moved by position Verlet.</summary>
+    /// <summary>A drone, a tray corner or the cargo: a point mass moved by position Verlet.</summary>
     public sealed class Body
     {
         public Vector3 P, Prev, Input;
+        /// <summary>Thrust actually applied: Input eased by the ramp.</summary>
+        public Vector3 Cmd;
+        /// <summary>Trim that cancels the steady pull of this drone's rope, and the pull measured this step.</summary>
+        public Vector3 Trim, Pull;
         public float Dead, Imm;
         public int Zaps;
     }
@@ -111,14 +131,16 @@ namespace PartyTrio.ChainDelivery
 
     /// <summary>
     /// Rules and physics for 사슬 배달, free of any engine type so it can be tested headless.
-    /// Drones are tied to one heavy cargo by fixed-length chains and carry it sideways along
-    /// a street, over roofs and through gaps, to a landing roof at the far end.
-    /// A shocked drone switches off and hangs as dead weight.
+    /// Each drone holds one corner of a flat tray by a rope. The cargo rides loose on the tray:
+    /// it grips by friction only, so a tilted or jerked tray lets it slide off and fall.
+    /// The team carries the tray sideways along a street to a landing roof.
     /// </summary>
     public sealed class ChainSim
     {
         public readonly ChainConfig Cfg;
         public readonly List<Body> Drones = new List<Body>();
+        /// <summary>Tray corners, one per drone, held rigid to each other.</summary>
+        public readonly List<Body> Points = new List<Body>();
         public readonly Body Cargo = new Body();
         public readonly List<Block> Solids = new List<Block>();
         public readonly List<Gap> Gaps = new List<Gap>();
@@ -128,9 +150,15 @@ namespace PartyTrio.ChainDelivery
 
         public float T;
         public int CargoHp;
-        /// <summary>Furthest the cargo has got along the street, and the biggest distance it was thrown back.</summary>
-        public float Far, PeakBack;
+        /// <summary>Furthest the cargo has got along the street.</summary>
+        public float Far;
         public bool Finished, Won;
+        /// <summary>Tray centre and its axes: U along the tray, W across it, N out of its top face.</summary>
+        public Vector3 TrayC, TrayU = Vector3.UnitX, TrayW = Vector3.UnitZ, TrayN = Vector3.UnitY;
+        /// <summary>Where the cargo sits on the tray, measured from the tray centre along U and W.</summary>
+        public float CargoS, CargoR;
+        /// <summary>True while the tray is holding the cargo up. Dropped turns true once it has gone over the edge.</summary>
+        public bool OnTray, Dropped;
         /// <summary>When true, drone 0 follows the built-in route (used by tests and demo).</summary>
         public bool Auto;
         /// <summary>When true, drone 1 is driven by a second person instead of the computer.</summary>
@@ -138,36 +166,55 @@ namespace PartyTrio.ChainDelivery
         /// <summary>Raised when a drone is shocked (index) or the cargo is hit (-1).</summary>
         public Action<int> OnShock;
 
-        float cargoMass;
         int autoIndex;
+        float dropT, slideS, slideR;
+        Vector3 trayVel, trayAcc;
+        Vector3 prevC, prevU, prevW;
+        readonly List<Vector3> slot = new List<Vector3>();     // drone rest place relative to the tray centre
+        readonly List<Vector3> corner = new List<Vector3>();   // tray corner relative to the tray centre
         readonly List<Waypoint> route = new List<Waypoint>();
-        readonly List<Snapshot> trail = new List<Snapshot>();
 
         struct Waypoint { public Vector3 P; public Func<float, bool> Wait; }
-        struct Snapshot { public float T; public Vector3[] P; }
 
         public ChainSim(ChainConfig cfg, int droneCount)
         {
             Cfg = cfg;
             int n = Math.Max(2, Math.Min(4, droneCount));
-            cargoMass = cfg.Lift * n * cfg.Thrust / cfg.Grav;
-            CargoHp = cfg.CargoHp;
-            Cargo.P = Cargo.Prev = new Vector3(0, cfg.CargoR, 0);
+            float hx = cfg.TrayHalfX, hz = cfg.TrayHalfZ;
+            if (n == 2) { corner.Add(new Vector3(-hx, 0, 0)); corner.Add(new Vector3(hx, 0, 0)); }
+            else if (n == 3) { corner.Add(new Vector3(-hx, 0, -hz / 2)); corner.Add(new Vector3(hx, 0, -hz / 2)); corner.Add(new Vector3(0, 0, hz)); }   // centred, so each drone carries a third
+            else { corner.Add(new Vector3(-hx, 0, -hz)); corner.Add(new Vector3(hx, 0, -hz)); corner.Add(new Vector3(hx, 0, hz)); corner.Add(new Vector3(-hx, 0, hz)); }
+            const float lean = 0.8f;   // drones hold their ropes a little outward, like hands on a stretcher
+            float up = MathF.Sqrt(cfg.Rope * cfg.Rope - lean * lean);
+            var origin = new Vector3(0, cfg.PointR, 0);
             for (int i = 0; i < n; i++)
             {
-                var p = new Vector3((i - (n - 1) / 2f) * 3.4f, 6.3f, 0);
-                Drones.Add(new Body { P = p, Prev = p });
+                Vector3 c = corner[i];
+                Vector3 outward = c.X != 0 ? new Vector3(Math.Sign(c.X) * lean, 0, 0) : new Vector3(0, 0, Math.Sign(c.Z) * lean);
+                slot.Add(c + outward + new Vector3(0, up, 0));
+                Points.Add(new Body { P = origin + c, Prev = origin + c });
+                Drones.Add(new Body { P = origin + slot[i], Prev = origin + slot[i] });
             }
+            CargoHp = cfg.CargoHp;
+            Cargo.P = Cargo.Prev = origin + new Vector3(0, cfg.CargoHalf, 0);
+            Frame();
+            prevC = TrayC; prevU = TrayU; prevW = TrayW;
+            OnTray = true;
             BuildCourse();
         }
+
+        /// <summary>Tray tilt away from level, in degrees.</summary>
+        public float Tilt { get { return MathF.Acos(Math.Min(1f, Math.Abs(TrayN.Y))) * 57.29578f; } }
+
+        /// <summary>Tilt at which the cargo starts to slide, in degrees.</summary>
+        public float SlipTilt { get { return MathF.Atan(Cfg.Mu) * 57.29578f; } }
 
         /// <summary>Text for the "지금 할 일" line at the cargo's current place along the street.</summary>
         public string HintNow()
         {
-            bool any = false, all = true;
-            foreach (var d in Drones) { if (d.Dead > 0) any = true; else all = false; }
-            if (all) return "전부 꺼졌다! 다시 켜질 때까지 떨어지는 중";
-            if (any) return "꺼진 드론이 짐과 함께 매달렸다! 위로 버티기";
+            if (Dropped) return "짐이 판에서 떨어졌다!";
+            foreach (var d in Drones) if (d.Dead > 0) return "드론이 꺼졌다! 판이 기울지 않게 버티기";
+            if (Tilt > SlipTilt * 0.75f) return "판이 기울었다! 낮은 쪽을 올리기";
             string s = "";
             foreach (var h in Hints) if (Cargo.P.X >= h.Key) s = h.Value;
             return s;
@@ -177,7 +224,8 @@ namespace PartyTrio.ChainDelivery
 
         void Hint(float x, string text) { Hints.Add(new KeyValuePair<float, string>(x, text)); }
 
-        float Need() { return 2.6f + 0.3f * (Drones.Count - 1); }
+        /// <summary>Seconds the whole team needs to get through a curtain from its waiting place.</summary>
+        float Need() { return 4.0f; }
 
         void Go(float x, float y, Func<float, bool> wait = null) { route.Add(new Waypoint { P = new Vector3(x, y, 0), Wait = wait }); }
 
@@ -235,44 +283,44 @@ namespace PartyTrio.ChainDelivery
             Winds.Add(new WindZone { X0 = x0, X1 = x1, Fx = dirX * Cfg.WindForce, Fy = dirY * Cfg.WindForce });
         }
 
-        // The street, left to right. Heights are chosen so that a cargo hanging one chain length (7 m)
-        // under level drones clears each obstacle; spreading the drones apart lifts the cargo higher.
+        // The street, left to right. Waypoints are for drone 0, which holds the rear-left corner:
+        // the tray rides about 2.5 m under the drones and the team is about 7 m long.
         void BuildCourse()
         {
             float cruise = 14f;
-            Hint(-100, "다 같이 위로 당겨 짐을 띄우고, 오른쪽으로 나르기");
-            Go(8, cruise);
+            Hint(-100, "다 같이 천천히 들어 올려, 판을 수평으로 유지하며 오른쪽으로");
+            Go(0, 7); Go(8, cruise);
 
-            AddBuilding(24, 40, 8); Hint(12, "낮은 건물. 짐이 지붕에 걸리지 않게 조금 높이");
-            Go(20, 19); Go(46, 19);
+            AddBuilding(24, 40, 8); Hint(12, "낮은 건물. 다 같이 같은 높이로 넘어가기");
+            Go(18, 17); Go(46, 17);
 
-            AddGap(64, 10, 25); Hint(46, "벽의 틈으로 지나가기. 짐이 아래 모서리에 걸리지 않게");
-            Go(56, 21.5f); Go(72, 21.5f);
+            AddGap(64, 10, 25); Hint(46, "벽의 틈으로 지나가기. 급하게 멈추면 짐이 미끄러진다");
+            Go(54, 19); Go(72, 19);
 
-            var net1 = AddNet(96, 0, Cfg.Top, 7, 0, 0.35f); Hint(74, "전기 그물이 꺼졌을 때 짐까지 한 번에 지나가기");
+            var net1 = AddNet(96, 0, Cfg.Top, 7, 0, 0.35f); Hint(74, "전기 그물 앞에서 부드럽게 멈췄다가, 꺼졌을 때 지나가기");
             Go(84, cruise, t => net1.OffFor(t) >= Need()); Go(108, cruise);
 
-            AddWind(116, 150, 0, -0.6f); AddBuilding(124, 142, 12); Hint(108, "내리바람! 지붕에 짐이 긁히지 않게 더 높이 버티기");
-            Go(118, 23); Go(148, 23);
+            AddWind(116, 150, 0, -0.6f); AddBuilding(124, 142, 12); Hint(108, "내리바람! 판이 지붕에 닿지 않게 다 같이 버티기");
+            Go(116, 21); Go(150, 21);
 
-            var plate = AddPlate(168, 20, 11, 0.9f, 0); Hint(150, "오르내리는 전기 판. 올라갔을 때 아래로");
-            Go(158, 12.5f, t => plate.CenterAt(t).Y > 22f && plate.CenterAt(t + 0.3f).Y > plate.CenterAt(t).Y); Go(178, 12.5f);
+            var plate = AddPlate(168, 20, 11, 0.7f, 0); Hint(150, "오르내리는 전기 판. 올라갔을 때 아래로 낮게");
+            Go(156, 6, t => plate.CenterAt(t).Y > 14.5f && plate.CenterAt(t + 0.3f).Y > plate.CenterAt(t).Y); Go(180, 6);
 
-            AddBar(198, 25, 9, 1.25f); Hint(180, "도는 전기 막대 아래로 낮게. 짐이 휘둘려 맞지 않게");
-            Go(186, 12); Go(210, 12);
+            AddBar(198, 25, 9, 1.25f); Hint(180, "도는 전기 막대 아래로 낮게");
+            Go(186, 11); Go(212, 11);
 
             // tunnel: a building below and a skybridge above leave a long low channel, with a net inside
             AddBuilding(224, 248, 7); AddBridge(224, 248, 22);
-            var net2 = AddNet(238, 7, 22, 7, 0.5f, 0.34f); Hint(212, "좁은 통로. 안쪽 전기 그물이 꺼질 때 한 번에");
-            Go(218, 18.5f); Go(229, 18.5f, t => net2.OffFor(t) >= Need()); Go(252, 18.5f);
+            var net2 = AddNet(238, 7, 22, 7, 0.5f, 0.34f); Hint(212, "좁은 통로. 높이를 맞춰 들어가고, 안쪽 전기 그물이 꺼질 때 지나가기");
+            Go(216, 15.5f); Go(227, 15.5f, t => net2.OffFor(t) >= Need()); Go(252, 15.5f);
 
             AddWind(256, 292, -0.7f, 0);
             var net3 = AddNet(270, 0, Cfg.Top, 7, 0, 0.35f); var net4 = AddNet(284, 0, Cfg.Top, 7, 3.5f, 0.35f);
-            Hint(254, "맞바람과 번갈아 켜지는 전기 그물 두 장");
-            Go(260, cruise, t => net3.OffFor(t) >= Need() + 0.6f); Go(277, cruise, t => net4.OffFor(t) >= Need() + 0.6f); Go(291, 20);
+            Hint(254, "맞바람과 번갈아 켜지는 전기 그물 두 장. 바람에 짐이 밀린다");
+            Go(258, cruise, t => net3.OffFor(t) >= Need()); Go(273.5f, cruise, t => net4.OffFor(t) >= Need()); Go(289, 17);
 
-            AddBuilding(Cfg.Goal - 4, Cfg.Goal + Cfg.EndPad, Cfg.RoofH); Hint(288, "착륙장이 보인다! 짐을 옥상 위로");
-            Go(Cfg.Goal + 10, Cfg.RoofH + 10, t => false);
+            AddBuilding(Cfg.Goal - 4, Cfg.Goal + Cfg.EndPad, Cfg.RoofH); Hint(288, "착륙장이 보인다! 판을 옥상에 살며시 내려놓기");
+            Go(Cfg.Goal + 6, Cfg.RoofH + 7); Go(Cfg.Goal + 6, Cfg.RoofH + 2.4f, t => false);
         }
 
         // ---------- control ----------
@@ -291,50 +339,46 @@ namespace PartyTrio.ChainDelivery
             }
         }
 
+        Vector3 Vel(Body b) { return (b.P - b.Prev) / Cfg.Step; }
+
         void AutoPilot(Body d)
         {
-            while (autoIndex > 0 && d.P.X < route[autoIndex - 1].P.X - 6f) autoIndex--;   // thrown back: redo the last leg
-            if (autoIndex >= route.Count) { d.Input = new Vector3(0, 0.4f, 0); return; }
+            if (autoIndex >= route.Count) autoIndex = route.Count - 1;
             var w = route[autoIndex];
-            Vector3 to = w.P - d.P;
-            d.Input = new Vector3(Clamp(to.X / 5f), Clamp(to.Y / 0.95f), Clamp(to.Z / 2.3f));
-            bool near = Math.Abs(to.X) < 2.5f && Math.Abs(to.Y) < 2.5f;
-            bool free = w.Wait == null || w.Wait(T);
-            if (near && free)
-            {
-                bool cargoUnder = d.P.Y - Cargo.P.Y > 4f && Math.Abs(Cargo.P.X - d.P.X) < 4f;
-                bool others = true;
-                for (int k = 1; k < Drones.Count; k++)
-                    if (Drones[k].Dead > 0 || Math.Abs(Drones[k].P.Y - d.P.Y) > 4f || Math.Abs(Drones[k].P.X - d.P.X) > 7f) others = false;
-                if (cargoUnder && (others || w.Wait == null)) autoIndex++;
-            }
-            else if (near) d.Input *= 0.3f;
+            Vector3 target = w.P + new Vector3(0, 0, slot[0].Z);
+            Vector3 to = target - d.P, v = Vel(d);
+            bool stopHere = w.Wait != null && !w.Wait(T);
+            // cruise through plain waypoints by aiming a little past them; brake only where the route waits
+            float aimX = stopHere ? to.X : to.X + 3f;
+            var pd = new Vector3(Clamp(aimX / 5f - v.X * 0.12f), Clamp(to.Y / 2.5f - v.Y * 0.2f), Clamp(to.Z / 2f - v.Z * 0.3f));
+            d.Input = pd * Cfg.AutoCap - WindAt(d.P.X) / Cfg.Thrust;
+            bool near = Math.Abs(to.X) < (w.Wait == null ? 2.5f : 1.2f) && Math.Abs(to.Y) < 1.6f;
+            if (near && !stopHere && autoIndex < route.Count - 1) autoIndex++;
         }
 
         void Follow(int i, Body d)
         {
             var D = Drones;
-            int lead = (TwoPlayer && i > 1) ? 1 : 0;
-            float tt = T - Cfg.BotDelay * (i - lead);
-            Vector3 target = D[lead].P + new Vector3(-(i - lead) * 3.3f, 0, 0);
-            for (int k = trail.Count - 1; k >= 0; k--)
-                if (trail[k].T <= tt) { target = trail[k].P[lead]; break; }
-            var q = D[lead];
-            float leadSpeed = (q.P - q.Prev).Length() / Cfg.Step;
-            if (leadSpeed < 4f)
+            int leaders = TwoPlayer ? 2 : 1;
+            Vector3 origin = Vector3.Zero, ff = Vector3.Zero, lv = Vector3.Zero;
+            bool leaderDown = false;
+            for (int l = 0; l < leaders; l++)
             {
-                // leader is hovering: spread out around it instead of stacking up
-                float a = i * 2.1f;
-                target = q.P + new Vector3(MathF.Cos(a) * 2.7f, 0, MathF.Sin(a) * 1.6f);
+                if (D[l].Dead > 0) leaderDown = true;
+                origin += (D[l].P - slot[l]) / leaders;
+                ff += D[l].Cmd / leaders;
+                lv += Vel(D[l]) / leaders;
             }
-            Vector3 to = target - d.P;
-            var inp = new Vector3(Clamp(to.X / 2f), Clamp(to.Y / 2f), Clamp(to.Z / 2f));
-            if (q.Input.Y > 0.3f && d.P.Y < q.P.Y + 1.7f) inp.Y = Math.Max(inp.Y, q.Input.Y);
-            foreach (var o in D) if (o.Dead > 0) { inp.Y = Math.Max(inp.Y, 0.9f); break; }
-            d.Input = inp;
+            if (leaderDown) { d.Input = Vel(d) * -0.3f; return; }   // hold still rather than follow a falling drone down
+            Vector3 to = origin + slot[i] - d.P, rv = Vel(d) - lv;
+            // they chase the leader's place rather than copy its keys, so a sudden move leaves them a beat behind and the tray tilts
+            float g = Cfg.BotGain, k = Cfg.BotGain * 0.3f;
+            d.Input = ff * Cfg.BotAhead + new Vector3(Clamp(to.X * g - rv.X * k), Clamp(to.Y * g - rv.Y * k), Clamp(to.Z * g - rv.Z * k));
         }
 
         static float Clamp(float v) { return v < -1 ? -1 : v > 1 ? 1 : v; }
+
+        static float Toward(float a, float b, float step) { return Math.Abs(b - a) <= step ? b : a + Math.Sign(b - a) * step; }
 
         // ---------- step ----------
 
@@ -345,13 +389,10 @@ namespace PartyTrio.ChainDelivery
             float dt = Cfg.Step, dt2 = dt * dt;
             T += dt;
             var D = Drones;
-            var snap = new Vector3[D.Count];
-            for (int i = 0; i < D.Count; i++) snap[i] = D[i].P;
-            trail.Add(new Snapshot { T = T, P = snap });
-            if (trail.Count > 400) trail.RemoveAt(0);
+            int n = D.Count;
             Control();
 
-            for (int i = 0; i < D.Count; i++)
+            for (int i = 0; i < n; i++)
             {
                 var d = D[i];
                 if (d.Dead > 0)
@@ -361,61 +402,80 @@ namespace PartyTrio.ChainDelivery
                 }
                 if (d.Imm > 0) d.Imm -= dt;
                 Vector3 acc;
-                if (d.Dead > 0) acc = new Vector3(0, -Cfg.Grav, 0);
+                if (d.Dead > 0) { acc = new Vector3(0, -Cfg.Grav * 0.6f, 0); d.Cmd = Vector3.Zero; }
                 else
                 {
                     Vector3 inp = d.Input;
-                    float m = inp.Length();
-                    if (m > 1f) inp /= m;
-                    acc = inp * Cfg.Thrust;
+                    bool person = (i == 0 && !Auto) || (i == 1 && TwoPlayer);
+                    float m = inp.Length(), most = person ? 1f : 1.4f;   // computer drones keep a little in reserve to hold formation
+                    if (m > most) inp *= most / m;
+                    float step = (person ? Cfg.Ramp : Cfg.Ramp * 3f) * dt;
+                    d.Cmd = new Vector3(Toward(d.Cmd.X, inp.X, step), Toward(d.Cmd.Y, inp.Y, step), Toward(d.Cmd.Z, inp.Z, step));
+                    acc = d.Cmd * Cfg.Thrust + d.Trim;
                 }
                 acc += WindAt(d.P.X) * (d.Dead > 0 ? 0.6f : 1f);
                 float damp = d.Dead > 0 ? Cfg.DeadDamp : Cfg.DroneDamp;
                 Vector3 v = (d.P - d.Prev) * damp;
                 d.Prev = d.P;
                 d.P += v + acc * dt2;
+                d.Pull = Vector3.Zero;
+            }
+            foreach (var p in Points)
+            {
+                Vector3 acc = WindAt(p.P.X) * 0.3f + new Vector3(0, -Cfg.Grav, 0);
+                Vector3 v = (p.P - p.Prev) * Cfg.TrayDamp;
+                p.Prev = p.P;
+                p.P += v + acc * dt2;
             }
             {
                 var c = Cargo;
                 if (c.Imm > 0) c.Imm -= dt;
-                Vector3 acc = WindAt(c.P.X) * 0.5f + new Vector3(0, -Cfg.Grav, 0);
-                Vector3 v = (c.P - c.Prev) * Cfg.CargoDamp;
-                c.Prev = c.P;
-                c.P += v + acc * dt2;
+                if (Dropped)
+                {
+                    Vector3 v = c.P - c.Prev;
+                    c.Prev = c.P;
+                    c.P += v + new Vector3(0, -Cfg.Grav, 0) * dt2;
+                }
             }
 
-            float wc = 1f / cargoMass;
-            for (int it = 0; it < 5; it++)
+            // each corner carries its share of the tray plus the part of the cargo that rests near it
+            var wp = new float[n];
+            float sum = 0;
+            float sxx = 0, szz = 0;
+            foreach (var c in corner) { sxx += c.X * c.X; szz += c.Z * c.Z; }
+            for (int i = 0; i < n; i++)
             {
-                foreach (var a in D)
+                // static share of a load at (CargoS, CargoR): even at the centre, more for the corners it is near
+                float a = 1f / n + CargoS * corner[i].X / sxx + (szz > 0 ? CargoR * corner[i].Z / szz : 0f);
+                wp[i] = Math.Max(0.02f, a); sum += wp[i];
+            }
+            for (int i = 0; i < n; i++) wp[i] = 1f / (Cfg.TrayMassPer + (OnTray ? wp[i] / sum * Cfg.CargoMass : 0f));
+
+            for (int it = 0; it < 8; it++)
+            {
+                for (int i = 0; i < n; i++)
                 {
-                    Vector3 d = Cargo.P - a.P;
+                    Vector3 d = Points[i].P - D[i].P;
                     float dist = d.Length();
-                    if (dist > Cfg.Link)
-                    {
-                        float k = (dist - Cfg.Link) / dist;
-                        a.P += d * (k / (1 + wc));
-                        Cargo.P -= d * (k * wc / (1 + wc));
-                    }
-                    else if (dist < Cfg.DroneR + Cfg.CargoR && dist > 0.001f)
-                    {
-                        float k = (dist - Cfg.DroneR - Cfg.CargoR) / dist;
-                        a.P += d * (k * 0.8f);
-                        Cargo.P -= d * (k * 0.2f);
-                    }
+                    if (dist <= Cfg.Rope) continue;
+                    float k = (dist - Cfg.Rope) / dist;
+                    Vector3 move = d * (k / (1 + wp[i]));
+                    D[i].P += move;
+                    D[i].Pull -= move;
+                    Points[i].P -= d * (k * wp[i] / (1 + wp[i]));
                 }
-                // drone-to-drone chains: equal masses, so a pull moves both ends the same amount
-                for (int i = 0; i + 1 < D.Count; i++)
-                {
-                    Vector3 d = D[i + 1].P - D[i].P;
-                    float dist = d.Length();
-                    if (dist <= Cfg.Tether) continue;
-                    float k = (dist - Cfg.Tether) / dist / 2;
-                    D[i].P += d * k;
-                    D[i + 1].P -= d * k;
-                }
-                for (int i = 0; i < D.Count; i++)
-                    for (int j = i + 1; j < D.Count; j++)
+                for (int i = 0; i < n; i++)
+                    for (int j = i + 1; j < n; j++)
+                    {
+                        Vector3 d = Points[j].P - Points[i].P;
+                        float dist = d.Length(), rest = (corner[j] - corner[i]).Length();
+                        if (dist < 0.0001f) continue;
+                        float k = (dist - rest) / dist / (wp[i] + wp[j]);
+                        Points[i].P += d * (k * wp[i]);
+                        Points[j].P -= d * (k * wp[j]);
+                    }
+                for (int i = 0; i < n; i++)
+                    for (int j = i + 1; j < n; j++)
                     {
                         Vector3 d = D[j].P - D[i].P;
                         float dist = d.Length();
@@ -427,19 +487,33 @@ namespace PartyTrio.ChainDelivery
                         }
                     }
                 foreach (var d in D) Collide(d, Cfg.DroneR);
-                Collide(Cargo, Cfg.CargoR);
+                foreach (var p in Points) Collide(p, Cfg.PointR);
             }
+            // a live drone slowly trims its hover to the weight it feels, so a steady load needs no key held
+            foreach (var d in D)
+            {
+                if (d.Dead > 0) continue;
+                // sideways it only trims a little, so a drone that flies off still drags the tray and the others
+                Vector3 felt = d.Pull / dt2;
+                float side = MathF.Sqrt(felt.X * felt.X + felt.Z * felt.Z), k = side > Cfg.SideTrim ? Cfg.SideTrim / side : 1f;
+                felt = new Vector3(felt.X * k, Math.Max(0f, Math.Min(Cfg.Thrust * 0.9f, felt.Y)), felt.Z * k);
+                d.Trim += (felt - d.Trim) * (dt / Cfg.TrimTime);
+            }
+
+            prevC = TrayC; prevU = TrayU; prevW = TrayW;
+            Frame();
+            CarryCargo();
 
             foreach (var e in Hazards)
             {
-                if (Touches(e, Cargo.P, Cfg.CargoR) && Cargo.Imm <= 0)
+                if (!Dropped && Touches(e, Cargo.P, Cfg.CargoHalf) && Cargo.Imm <= 0)
                 {
                     CargoHp--;
                     Cargo.Imm = Cfg.CargoImmune;
                     if (OnShock != null) OnShock(-1);
                     if (CargoHp <= 0) { Finished = true; Won = false; return; }
                 }
-                for (int i = 0; i < D.Count; i++)
+                for (int i = 0; i < n; i++)
                 {
                     var d = D[i];
                     if (d.Dead > 0 || d.Imm > 0) continue;
@@ -450,13 +524,87 @@ namespace PartyTrio.ChainDelivery
                 }
             }
 
-            float far = Cargo.P.X;
-            if (far > Far) Far = far; else PeakBack = Math.Max(PeakBack, Far - far);
-            if (far > Cfg.Goal + 1.7f && Cargo.P.Y > Cfg.RoofH)
+            if (Dropped)
+            {
+                dropT += dt;
+                if (dropT > Cfg.DropTime) { Finished = true; Won = false; }
+                return;
+            }
+            if (Cargo.P.X > Far) Far = Cargo.P.X;
+            if (OnTray && Cargo.P.X > Cfg.Goal + 1.7f && TrayC.Y < Cfg.RoofH + 0.7f)
             {
                 bool ok = true;
-                foreach (var d in D) if (d.Dead > 0 || d.P.X <= Cfg.Goal - 6f) ok = false;
+                foreach (var d in D) if (d.Dead > 0) ok = false;
                 if (ok) { Finished = true; Won = true; }
+            }
+        }
+
+        /// <summary>Works out the tray's centre and axes from its corners.</summary>
+        void Frame()
+        {
+            int n = Points.Count;
+            Vector3 c = Vector3.Zero;
+            foreach (var p in Points) c += p.P / n;
+            Vector3 u = Points[1].P - Points[0].P, nn;
+            if (n == 2)
+            {
+                // two ropes cannot stop the tray rolling about the line between them: it is kept level that way
+                Vector3 w0 = Vector3.Cross(u, Vector3.UnitY);
+                if (w0.LengthSquared() < 0.0001f) return;
+                nn = Vector3.Cross(Vector3.Normalize(w0), u);
+            }
+            else if (n == 3) nn = Vector3.Cross(Points[1].P - Points[0].P, Points[2].P - Points[0].P);
+            else nn = Vector3.Cross(Points[2].P - Points[0].P, Points[3].P - Points[1].P);
+            if (nn.LengthSquared() < 0.0001f) return;
+            nn = Vector3.Normalize(nn);
+            if (nn.Y < 0) nn = -nn;
+            u -= nn * Vector3.Dot(u, nn);
+            if (u.LengthSquared() < 0.0001f) return;
+            u = Vector3.Normalize(u);
+            TrayC = c; TrayN = nn; TrayU = u; TrayW = Vector3.Cross(u, nn);
+            if (TrayW.Z < 0) TrayW = -TrayW;
+        }
+
+        /// <summary>
+        /// Slides the cargo over the tray. It feels gravity along the tilt and the tray's own jolts,
+        /// and grips by friction only; once its centre passes an edge it falls free.
+        /// </summary>
+        void CarryCargo()
+        {
+            var c = Cargo;
+            float dt = Cfg.Step;
+            if (Dropped)
+            {
+                if (Collide(c, Cfg.CargoHalf)) dropT = Math.Max(dropT, Cfg.DropTime - 0.5f);
+                return;
+            }
+            Vector3 vel = (TrayC - prevC) / dt;
+            Vector3 jolt = (vel - trayVel) / dt;
+            trayVel = vel;
+            trayAcc += (jolt - trayAcc) * Math.Min(1f, dt / Cfg.JoltTime);
+            // what the cargo feels, seen from the tray: gravity and wind, minus the tray's own acceleration
+            Vector3 feel = new Vector3(0, -Cfg.Grav, 0) + WindAt(c.P.X) * 0.3f - trayAcc;
+            float press = Math.Max(0f, -Vector3.Dot(feel, TrayN));
+            float fs = Vector3.Dot(feel, TrayU), fr = Vector3.Dot(feel, TrayW);
+            float drive = MathF.Sqrt(fs * fs + fr * fr), grip = Cfg.Mu * press;
+            float speed = MathF.Sqrt(slideS * slideS + slideR * slideR);
+            if (speed < 0.03f && drive <= grip) { slideS = 0; slideR = 0; }
+            else
+            {
+                // friction acts against the slide (or against the push, from rest)
+                float dirS = speed >= 0.03f ? slideS / speed : fs / drive, dirR = speed >= 0.03f ? slideR / speed : fr / drive;
+                float ns = slideS + (fs - grip * dirS) * dt, nr = slideR + (fr - grip * dirR) * dt;
+                if (speed >= 0.03f && ns * slideS + nr * slideR <= 0) { ns = 0; nr = 0; }   // friction stops it, never reverses it
+                slideS = ns; slideR = nr;
+            }
+            CargoS += slideS * dt; CargoR += slideR * dt;
+            c.Prev = c.P;
+            c.P = TrayC + TrayU * CargoS + TrayW * CargoR + TrayN * Cfg.CargoHalf;
+            OnTray = true;
+            if (Math.Abs(CargoS) > Cfg.TrayHalfX || Math.Abs(CargoR) > Cfg.TrayHalfZ)
+            {
+                Dropped = true; OnTray = false;
+                c.Prev = c.P - (vel + TrayU * slideS + TrayW * slideR) * dt;
             }
         }
 
@@ -490,21 +638,23 @@ namespace PartyTrio.ChainDelivery
             return MathF.Sqrt(ex * ex + ey * ey);
         }
 
-        void Collide(Body b, float r)
+        bool Collide(Body b, float r)
         {
+            bool hit = false;
             float x0 = Cfg.MinX, x1 = Cfg.Goal + Cfg.EndPad, Z = Cfg.HalfZ;
             if (b.P.X < x0 + r) { b.P.X = x0 + r; b.Prev.X = b.P.X; }
             if (b.P.X > x1 - r) { b.P.X = x1 - r; b.Prev.X = b.P.X; }
             if (b.P.Y > Cfg.Top - r) { b.P.Y = Cfg.Top - r; b.Prev.Y = b.P.Y; }
             if (b.P.Z < -Z + r) { b.P.Z = -Z + r; b.Prev.Z = b.P.Z; }
             if (b.P.Z > Z - r) { b.P.Z = Z - r; b.Prev.Z = b.P.Z; }
-            if (b.P.Y < r) { b.P.Y = r; b.Prev.Y = b.P.Y; }
+            if (b.P.Y < r) { b.P.Y = r; b.Prev.Y = b.P.Y; hit = true; }
             foreach (var s in Solids)
             {
                 Vector3 n = Vector3.Clamp(b.P, s.Min, s.Max);
                 Vector3 o = b.P - n;
                 float dd = o.LengthSquared();
                 if (dd >= r * r) continue;
+                hit = true;
                 if (dd > 0.000001f)
                 {
                     float q = MathF.Sqrt(dd);
@@ -526,6 +676,7 @@ namespace PartyTrio.ChainDelivery
                     b.Prev = b.P;
                 }
             }
+            return hit;
         }
     }
 }

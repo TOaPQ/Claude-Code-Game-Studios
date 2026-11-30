@@ -31,24 +31,74 @@ static class Program
         {
             var sim = new ChainSim(new ChainConfig(), n) { Auto = true };
             bool finite = true;
-            int steps = 0;
-            while (!sim.Finished && sim.T < 600) { sim.Step(); steps++; if (float.IsNaN(sim.Cargo.P.Y)) { finite = false; break; } }
+            float maxTilt = 0, maxOff = 0;
+            while (!sim.Finished && sim.T < 600)
+            {
+                sim.Step();
+                if (float.IsNaN(sim.Cargo.P.Y)) { finite = false; break; }
+                maxTilt = Math.Max(maxTilt, sim.Tilt);
+                maxOff = Math.Max(maxOff, Math.Abs(sim.CargoS));
+            }
             int zaps = 0; foreach (var d in sim.Drones) zaps += d.Zaps;
             Check(finite, "chain n=" + n + " stays finite");
-            Check(sim.Won, "chain n=" + n + " autopilot delivers (t=" + sim.T.ToString("0.0") + "s, cargo hp " + sim.CargoHp + ", zaps " + zaps + ", reached " + sim.Far.ToString("0") + "m, thrown back " + sim.PeakBack.ToString("0") + "m)");
+            Check(sim.Won, "chain n=" + n + " autopilot delivers (t=" + sim.T.ToString("0.0") + "s, cargo hp " + sim.CargoHp + ", zaps " + zaps + ", reached " + sim.Far.ToString("0") + "m, dropped " + sim.Dropped + ", worst tilt " + maxTilt.ToString("0.0") + " deg, cargo slid up to " + maxOff.ToString("0.00") + "m)");
         }
-        // a cargo that nobody lifts must stay on the ground
-        var idle = new ChainSim(new ChainConfig(), 3) { TwoPlayer = false };
+        var V = new Func<float, float, float, System.Numerics.Vector3>((x, y, z) => new System.Numerics.Vector3(x, y, z));
+        // nobody touches a key: the tray and its cargo stay on the ground
+        var idle = new ChainSim(new ChainConfig(), 3);
         for (int i = 0; i < 600; i++) idle.Step();
-        Check(idle.Cargo.P.Y < 3f, "chain: idle leader cannot lift the cargo alone");
-        // taut drone-to-drone chains: when only the lead drone flies off, the others are dragged along
-        var drag = new ChainSim(new ChainConfig(), 3);
-        float before = drag.Drones[2].P.X;
-        drag.TwoPlayer = true;                                  // drone 1 gets no computer input either
-        for (int i = 0; i < 240; i++) { drag.Drones[0].Input = new System.Numerics.Vector3(1, 0.6f, 0); drag.Drones[1].Input = System.Numerics.Vector3.Zero; drag.Drones[2].Input = System.Numerics.Vector3.Zero; drag.Step(); }
-        Check(drag.Drones[1].P.X - 0f > 1f, "chain: a drone flying away drags its chained neighbour (moved " + drag.Drones[1].P.X.ToString("0.0") + "m)");
-        float gap01 = System.Numerics.Vector3.Distance(drag.Drones[0].P, drag.Drones[1].P);
-        Check(gap01 <= drag.Cfg.Tether + 0.3f, "chain: neighbouring drones never get further apart than the chain (" + gap01.ToString("0.0") + "m)");
+        Check(idle.Cargo.P.Y < 1.5f && !idle.Dropped, "chain: untouched tray stays put with the cargo on it");
+        // everyone lifts together and lets go: the tray hovers level and keeps the cargo
+        var hover = new ChainSim(new ChainConfig(), 3) { TwoPlayer = true };
+        for (int i = 0; i < 1200; i++)
+        {
+            var inp = i < 150 ? V(0, 1, 0) : V(0, 0, 0);
+            hover.Drones[0].Input = inp; hover.Drones[1].Input = inp;
+            hover.Step();
+        }
+        float sink = Math.Abs(hover.Drones[0].P.Y - hover.Drones[0].Prev.Y) / hover.Cfg.Step;
+        Check(!hover.Dropped && hover.TrayC.Y > 3f && hover.Tilt < 3f && sink < 0.3f, "chain: lifted tray hovers level with keys released (height " + hover.TrayC.Y.ToString("0.0") + "m, tilt " + hover.Tilt.ToString("0.0") + " deg, drift " + sink.ToString("0.00") + "m/s)");
+        // one drone climbs away from the others: the tray tilts and the cargo slides off
+        var tip = new ChainSim(new ChainConfig(), 3) { TwoPlayer = true };
+        float tipAt = -1;
+        for (int i = 0; i < 1800 && !tip.Finished; i++)
+        {
+            tip.Drones[0].Input = i < 150 ? V(0, 1, 0) : i < 400 ? V(0, 0, 0) : V(0, 1, 0);
+            tip.Drones[1].Input = i < 150 ? V(0, 1, 0) : V(0, 0, 0);
+            tip.Step();
+            if (tip.Dropped && tipAt < 0) tipAt = (i - 400) * tip.Cfg.Step;
+        }
+        Check(tip.Dropped && tip.Finished && !tip.Won, "chain: one drone climbing alone tips the cargo off (after " + tipAt.ToString("0.0") + "s)");
+        // one drone flies off sideways: the tray is dragged and pulls the next drone with it
+        var drag = new ChainSim(new ChainConfig(), 2) { TwoPlayer = true };
+        float moved = 0;
+        for (int i = 0; i < 600 && !drag.Finished; i++)
+        {
+            drag.Drones[0].Input = i < 150 ? V(0, 1, 0) : i < 300 ? V(0, 0, 0) : V(-1, 0, 0);
+            drag.Drones[1].Input = i < 150 ? V(0, 1, 0) : V(0, 0, 0);
+            float x1 = drag.Drones[1].P.X;
+            drag.Step();
+            if (i >= 300) moved += drag.Drones[1].P.X - x1;
+        }
+        Check(moved < -1f, "chain: a drone flying away drags the other one through the tray (moved " + moved.ToString("0.0") + "m)");
+        // slamming from full speed one way to the other throws the cargo
+        var jerk = new ChainSim(new ChainConfig(), 2) { TwoPlayer = true };
+        for (int i = 0; i < 1500 && !jerk.Finished; i++)
+        {
+            var inp = i < 150 ? V(0, 1, 0) : i < 300 ? V(0, 0, 0) : i < 480 ? V(1, 0, 0) : V(-1, 0, 0);
+            jerk.Drones[0].Input = inp; jerk.Drones[1].Input = inp;
+            jerk.Step();
+        }
+        Check(jerk.Dropped, "chain: reversing hard at full speed throws the cargo off");
+        // easing off and tapping keeps it on
+        var soft = new ChainSim(new ChainConfig(), 2) { TwoPlayer = true };
+        for (int i = 0; i < 1500 && !soft.Finished; i++)
+        {
+            var inp = i < 150 ? V(0, 1, 0) : i < 300 ? V(0, 0, 0) : i < 700 ? V(i % 60 < 30 ? 1 : 0, 0, 0) : V(0, 0, 0);
+            soft.Drones[0].Input = inp; soft.Drones[1].Input = inp;
+            soft.Step();
+        }
+        Check(!soft.Dropped && soft.Cargo.P.X > 5f, "chain: gentle taps carry the cargo along (" + soft.Cargo.P.X.ToString("0.0") + "m, slid " + Math.Abs(soft.CargoS).ToString("0.00") + "m)");
     }
 
     static void Ride()

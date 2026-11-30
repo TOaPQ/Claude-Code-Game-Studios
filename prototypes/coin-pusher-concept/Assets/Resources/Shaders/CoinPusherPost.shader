@@ -33,7 +33,7 @@ Shader "Hidden/CoinPusher/Post"
         half3 Bright(float2 uv)
         {
             half3 c = tex2D(_MainTex, uv).rgb;
-            c = min(c, 12);
+            c = min(c, 5); // keeps one mirror-bright coin from flooding the whole blur
             half br = max(c.r, max(c.g, c.b));
             return c * (max(0, br - _Params.x) / max(br, 1e-4));
         }

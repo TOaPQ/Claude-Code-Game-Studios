@@ -116,19 +116,20 @@ namespace CoinPusher
             Cam.backgroundColor = Art.Hex("#0d0812");
             Cam.fieldOfView = 50f; Cam.nearClipPlane = 0.5f; Cam.farClipPlane = 200f;
             Cam.allowHDR = true; Cam.allowMSAA = true;
+            Cam.cullingMask = ~(1 << Stage.ProbeOnlyLayer);
             camGo.AddComponent<PostFx>();
             camGo.AddComponent<AudioListener>();
             camPos = new Vector3(0, 17.5f, 29.5f); camLook = new Vector3(0, 2.0f, 7.0f);
             Cam.transform.position = camPos; Cam.transform.LookAt(camLook);
 
-            sun = NewLight("Sun", LightType.Directional, Art.Hex("#fff2dd"), 0.95f);
+            sun = NewLight("Sun", LightType.Directional, Art.Hex("#fff2dd"), 0.6f);
             sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.75f;
             sun.transform.rotation = Quaternion.Euler(58, -22, 0);
-            lampA = NewLight("LampWarm", LightType.Point, Art.Hex("#ffd9a0"), 1.3f); lampA.range = 34; lampA.transform.position = new Vector3(0, 9, 9);
+            lampA = NewLight("LampWarm", LightType.Point, Art.Hex("#ffe2b4"), 2.1f); lampA.range = 34; lampA.transform.position = new Vector3(0, 9, 9);
             lampB = NewLight("LampPink", LightType.Point, Art.Hex("#ff5d8f"), 1.1f); lampB.range = 26; lampB.transform.position = new Vector3(-10, 5, 15);
             lampC = NewLight("LampCyan", LightType.Point, Art.Hex("#4be0c8"), 1.1f); lampC.range = 26; lampC.transform.position = new Vector3(10, 5, 15);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.34f, 0.31f, 0.4f);
+            RenderSettings.ambientLight = new Color(0.10f, 0.085f, 0.15f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Exponential;
             RenderSettings.fogDensity = 0.011f;

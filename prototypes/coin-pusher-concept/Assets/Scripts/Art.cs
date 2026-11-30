@@ -196,7 +196,7 @@ namespace CoinPusher
             string s = slot.ToLowerInvariant();
             if (plain)
             {
-                if (type == "copper") c = Hex("#d07a3c");
+                if (type == "copper") c = Hex("#e0914e");
                 if (s.Contains("emblem")) return Mat(Color.Lerp(c, Color.white, 0.35f), 1f, 0.9f);
                 if (s.Contains("enamel")) return Mat(c * 0.82f + new Color(0, 0, 0, 1), 1f, 0.62f);
                 return Mat(c, 1f, 0.84f);

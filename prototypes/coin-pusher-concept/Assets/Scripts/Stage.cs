@@ -13,6 +13,10 @@ namespace CoinPusher
     {
         static ReflectionProbe probe;
 
+        /// <summary>Light panels sit on this layer: the reflection probe sees them, the camera does not.</summary>
+        public const int ProbeOnlyLayer = 1;
+        const float TubeGlow = 0.75f, SignGlow = 0.6f, ScreenGlow = 0.3f;
+
         public static void Build(Transform parent)
         {
             var root = new GameObject("Stage").transform;
@@ -29,9 +33,9 @@ namespace CoinPusher
             Color pink = Art.Hex("#ff4f9a"), cyan = Art.Hex("#3fe6d6"), gold = Art.Hex("#ffd23f"), violet = Art.Hex("#a674ff");
             float[] xs = { -27f, -22f, -17f, -12.5f, 12.5f, 17f, 22f, 27f };
             for (int i = 0; i < xs.Length; i++)
-                Art.Box(root, "tube", new Vector3(xs[i], 8f, -10.7f), new Vector3(0.22f, 30f, 0.22f), Art.Mat(i % 2 == 0 ? pink : cyan, 0, 0.3f, 1.4f), false);
-            Art.Box(root, "tubeH1", new Vector3(-19.5f, 14.5f, -10.7f), new Vector3(15f, 0.22f, 0.22f), Art.Mat(violet, 0, 0.3f, 1.4f), false);
-            Art.Box(root, "tubeH2", new Vector3(19.5f, 14.5f, -10.7f), new Vector3(15f, 0.22f, 0.22f), Art.Mat(violet, 0, 0.3f, 1.4f), false);
+                Art.Box(root, "tube", new Vector3(xs[i], 8f, -10.7f), new Vector3(0.22f, 30f, 0.22f), Art.Mat(i % 2 == 0 ? pink : cyan, 0, 0.3f, TubeGlow), false);
+            Art.Box(root, "tubeH1", new Vector3(-19.5f, 14.5f, -10.7f), new Vector3(15f, 0.22f, 0.22f), Art.Mat(violet, 0, 0.3f, TubeGlow), false);
+            Art.Box(root, "tubeH2", new Vector3(19.5f, 14.5f, -10.7f), new Vector3(15f, 0.22f, 0.22f), Art.Mat(violet, 0, 0.3f, TubeGlow), false);
 
             // neighbouring cabinets, mostly glow
             Cabinet(root, new Vector3(-19f, -6.15f, 1f), 14f, cyan, pink);
@@ -40,12 +44,12 @@ namespace CoinPusher
             Cabinet(root, new Vector3(30f, -6.15f, 6f), -28f, violet, cyan);
 
             // overhead light panels: out of the camera's view, but the coins mirror them
-            Art.Box(root, "softbox", new Vector3(0, 24, 9), new Vector3(16, 0.3f, 22), Art.Mat(Art.Hex("#fff4e0"), 0, 0.2f, 2.2f), false);
-            Art.Box(root, "softboxL", new Vector3(-16, 18, 16), new Vector3(0.3f, 14, 14), Art.Mat(pink, 0, 0.2f, 1.6f), false);
-            Art.Box(root, "softboxR", new Vector3(16, 18, 16), new Vector3(0.3f, 14, 14), Art.Mat(cyan, 0, 0.2f, 1.6f), false);
-            Art.Box(root, "softboxF", new Vector3(0, 14, 40), new Vector3(30, 14, 0.3f), Art.Mat(Art.Hex("#ffe2b8"), 0, 0.2f, 1.2f), false);
+            Art.Box(root, "softbox", new Vector3(0, 24, 9), new Vector3(16, 0.3f, 22), Art.Mat(Art.Hex("#fff4e0"), 0, 0.2f, 1.4f), false);
+            Art.Box(root, "softboxL", new Vector3(-16, 18, 16), new Vector3(0.3f, 14, 14), Art.Mat(pink, 0, 0.2f, 0.55f), false);
+            Art.Box(root, "softboxR", new Vector3(16, 18, 16), new Vector3(0.3f, 14, 14), Art.Mat(cyan, 0, 0.2f, 0.55f), false);
+            Art.Box(root, "softboxF", new Vector3(0, 14, 40), new Vector3(30, 14, 0.3f), Art.Mat(Art.Hex("#ffe2b8"), 0, 0.2f, 0.8f), false);
             foreach (var r in root.GetComponentsInChildren<Renderer>())
-                if (r.name.StartsWith("softbox")) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (r.name.StartsWith("softbox")) { r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.gameObject.layer = ProbeOnlyLayer; }
 
             var pg = new GameObject("Probe");
             pg.transform.SetParent(root, false);
@@ -74,12 +78,12 @@ namespace CoinPusher
             var body = Art.Mat(Art.Hex("#1c1230"), 0.2f, 0.6f);
             Art.Box(g, "body", new Vector3(0, 6.5f, 0), new Vector3(7.5f, 13f, 7f), body, false);
             Art.Box(g, "hood", new Vector3(0, 13.8f, 0.6f), new Vector3(7.9f, 1.8f, 8f), body, false);
-            Art.Box(g, "sign", new Vector3(0, 13.8f, 4.62f), new Vector3(7f, 1.2f, 0.1f), Art.Mat(a, 0, 0.3f, 1.3f), false);
-            var screen = Art.Box(g, "screen", new Vector3(0, 9f, 3.56f), new Vector3(6f, 4.2f, 0.1f), Art.Mat(b, 0, 0.5f, 0.8f), false);
+            Art.Box(g, "sign", new Vector3(0, 13.8f, 4.62f), new Vector3(7f, 1.2f, 0.1f), Art.Mat(a, 0, 0.3f, SignGlow), false);
+            var screen = Art.Box(g, "screen", new Vector3(0, 9f, 3.56f), new Vector3(6f, 4.2f, 0.1f), Art.Mat(b, 0, 0.5f, ScreenGlow), false);
             screen.transform.localRotation = Quaternion.Euler(-12, 0, 0);
             Art.Box(g, "panel", new Vector3(0, 5.6f, 4.2f), new Vector3(7.5f, 0.5f, 2.2f), body, false);
-            Art.Box(g, "stripL", new Vector3(-3.8f, 6.5f, 3.52f), new Vector3(0.14f, 13f, 0.14f), Art.Mat(a, 0, 0.3f, 1.3f), false);
-            Art.Box(g, "stripR", new Vector3(3.8f, 6.5f, 3.52f), new Vector3(0.14f, 13f, 0.14f), Art.Mat(a, 0, 0.3f, 1.3f), false);
+            Art.Box(g, "stripL", new Vector3(-3.8f, 6.5f, 3.52f), new Vector3(0.14f, 13f, 0.14f), Art.Mat(a, 0, 0.3f, SignGlow), false);
+            Art.Box(g, "stripR", new Vector3(3.8f, 6.5f, 3.52f), new Vector3(0.14f, 13f, 0.14f), Art.Mat(a, 0, 0.3f, SignGlow), false);
         }
 
         /// <summary>Old-arcade carpet: dark ground with scattered bright confetti shapes.</summary>

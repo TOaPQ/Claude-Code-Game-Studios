@@ -20,8 +20,8 @@ namespace CoinPusher
         static float Scale { get { return Mathf.Max(0.01f, Screen.height / H); } }
 
         static Font fontR, fontB;
-        static GUIStyle label, round10, round18, ring10, ring18, shadow, disc, hit;
-        static Texture2D texRound10, texRound18, texRing10, texRing18, texShadow, texDisc, texGrad;
+        static GUIStyle label, round5, round10, round18, ring10, ring18, shadow, disc, hit;
+        static Texture2D texRound5, texRound10, texRound18, texRing10, texRing18, texShadow, texDisc, texGrad;
 
         public static readonly Color Ink = new Color(0.96f, 0.95f, 0.98f);
         public static readonly Color Dim = new Color(0.66f, 0.66f, 0.78f);
@@ -135,10 +135,10 @@ namespace CoinPusher
             }
             if (label == null || texRound10 == null)
             {
-                texRound10 = MakeRound(48, 10, 0); texRound18 = MakeRound(48, 18, 0);
+                texRound5 = MakeRound(16, 5, 0); texRound10 = MakeRound(48, 10, 0); texRound18 = MakeRound(48, 18, 0);
                 texRing10 = MakeRound(48, 10, 1.5f); texRing18 = MakeRound(48, 18, 1.5f);
                 texShadow = MakeShadow(64, 8, 14); texDisc = MakeDisc(64); texGrad = MakeGrad();
-                round10 = Sliced(texRound10, 12); round18 = Sliced(texRound18, 20);
+                round5 = Sliced(texRound5, 5); round10 = Sliced(texRound10, 12); round18 = Sliced(texRound18, 20);
                 ring10 = Sliced(texRing10, 12); ring18 = Sliced(texRing18, 20);
                 shadow = Sliced(texShadow, 24); disc = new GUIStyle();
                 hit = new GUIStyle();
@@ -193,7 +193,7 @@ namespace CoinPusher
         public static float Tag(float x, float y, string s, Color fill, Color ink, int size = 12, float h = 22)
         {
             float w = Width(s, size, true) + 18;
-            Draw(round10, x, y, w, h, fill);
+            Draw(h < 26 ? round5 : round10, x, y, w, h, fill); // a 9-slice taller than the box overlaps itself and shows a seam
             Text(s, x, y, w, h, size, ink, TextAnchor.MiddleCenter, true);
             return w;
         }
@@ -201,9 +201,10 @@ namespace CoinPusher
         /// <summary>Pill-shaped progress bar. frac is clamped to 0..1.</summary>
         public static void Bar(float x, float y, float w, float h, float frac, Color bg, Color fg)
         {
-            Draw(h >= 36 ? round18 : round10, x, y, w, h, bg);
+            var st = h >= 36 ? round18 : h < 26 ? round5 : round10;
+            Draw(st, x, y, w, h, bg);
             frac = Mathf.Clamp01(frac);
-            if (frac > 0.001f) Draw(h >= 36 ? round18 : round10, x, y, Mathf.Max(h, w * frac), h, fg);
+            if (frac > 0.001f) Draw(st, x, y, Mathf.Max(h, w * frac), h, fg);
         }
 
         /// <summary>Filled circle.</summary>

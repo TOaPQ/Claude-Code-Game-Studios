@@ -32,7 +32,7 @@ namespace CoinPusher
             }
         }
 
-        static string Roman(int n) { return n <= 1 ? "Ⅰ" : n == 2 ? "Ⅱ" : "Ⅲ"; }
+        static string Roman(int n) { return n <= 1 ? "I" : n == 2 ? "II" : "III"; } // plain letters: the bundled font has no Roman numeral glyphs
 
         void OnGUI()
         {
@@ -52,7 +52,7 @@ namespace CoinPusher
         {
             float w = Hud.W;
             Hud.Rect(0, 0, w, Hud.H, new Color(0.03f, 0.02f, 0.06f, 0.38f));
-            Hud.Fade(0, 0, w, 230, new Color(0.03f, 0.02f, 0.06f, 0.85f), true);
+            Hud.Fade(0, 0, w, 300, new Color(0.03f, 0.02f, 0.06f, 0.96f), true);
             Hud.Fade(0, 260, w, 460, new Color(0.03f, 0.02f, 0.06f, 0.92f));
             Hud.Glow("와르르", 0, 22, w, 110, 88, Hud.Gold);
             Hud.Text("동전 밀기 로그라이크", 0, 132, w, 30, 22, Hud.Ink, TextAnchor.MiddleCenter, true);
@@ -190,7 +190,7 @@ namespace CoinPusher
                     bool has = i < R.prizes.Count;
                     float tx = rx + 14 + i * (tw + 8);
                     if (Hud.Btn(tx, y + 86, tw, 56, has ? Data.Prizes[R.prizes[i]].n : "빈 칸", has ? Hud.Kind.Secondary : Hud.Kind.Ghost, 12, has)) UsePrize(i);
-                    Hud.Text((i + 1).ToString(), tx + 6, y + 88, 20, 14, 11, has ? Hud.Gold : Hud.Dim, TextAnchor.UpperLeft, true);
+                    Hud.Text((i + 1).ToString(), tx + 10, y + 91, 20, 14, 11, has ? Hud.Gold : Hud.Dim, TextAnchor.UpperLeft, true);
                 }
                 int[] sp = { 1, 2, 4 };
                 for (int i = 0; i < 3; i++)
@@ -237,6 +237,8 @@ namespace CoinPusher
                 float punch = 1f + 0.25f * Mathf.Sin(Mathf.Clamp01(p.age / 0.22f) * Mathf.PI);
                 int size = Mathf.RoundToInt(p.size * (0.6f + 0.4f * k) * punch);
                 Color c = p.c; c.a = fade;
+                float pw = Hud.Width(p.t, size, true) + size * 1.2f; // dark plate: the board behind is bright and busy
+                Hud.Box(w / 2 - pw / 2, py + size * 0.08f, pw, size * 1.25f, new Color(0.05f, 0.03f, 0.1f, 0.62f * fade), false, size * 1.25f >= 36);
                 Hud.Glow(p.t, cxl, py, cww, size * 1.35f, size, c);
                 py += size * 1.3f;
                 if (!string.IsNullOrEmpty(p.sub))
@@ -280,10 +282,12 @@ namespace CoinPusher
                     if (counts != null) Hud.Text("×" + counts[i], tx + 30, y + 10, 30, 28, 13, ink, TextAnchor.MiddleLeft, true);
                     tx += counts != null ? 62 : 32;
                 }
-                tx = x + 14;
             }
-            float ty = icons != null ? y + 42 : y + 10;
-            Hud.Text(title, tx, ty, w - 28 - (tag != null && icons == null ? 70 : 0), 24, 17, ink, TextAnchor.MiddleLeft, true);
+            // Coin cards put the name beside the icons, so two lines of description fit above the buttons.
+            float ty = icons != null ? y + 14 : y + 10;
+            if (icons != null) Hud.Text(title, tx + 4, y + 10, x + w - 84 - tx, 28, 17, ink, TextAnchor.MiddleLeft, true);
+            else Hud.Text(title, tx, ty, w - 28 - (tag != null ? 70 : 0), 24, 17, ink, TextAnchor.MiddleLeft, true);
+            tx = x + 14;
             if (tag != null)
             {
                 float tgw = Hud.Width(tag, 12, true) + 18;

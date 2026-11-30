@@ -604,10 +604,60 @@ def tree():
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
+def deer():
+    """Running deer for the mountain road, about 1.6 m tall to the antlers, facing +z (it runs sideways in code)."""
+    FUR, BELLY, DARKF, HORN = "c_a8683a", "c_e9d2b0", "c_5a3a22", "c_d8c8a8"
+    ball(0.62, (0, 0.95, 0), FUR, scale=(0.75, 0.72, 1.75))                  # body
+    ball(0.5, (0, 0.86, 0.05), BELLY, scale=(0.7, 0.5, 1.45))
+    limb((0, 1.1, 0.45), (0, 1.45, 0.72), 0.13, FUR, r2=0.1)                  # neck
+    ball(0.3, (0, 1.5, 0.82), FUR, scale=(0.75, 0.8, 1.25))                    # head
+    ball(0.13, (0, 1.42, 1.0), DARKF, scale=(0.8, 0.7, 1.0))                   # muzzle
+    for sx in (-1, 1):
+        ball(0.06, (sx * 0.1, 1.55, 0.92), "c_1a1a22", seg=8)                  # eyes
+        ball(0.16, (sx * 0.15, 1.66, 0.72), FUR, scale=(0.5, 1.0, 0.35))       # ears
+        limb((sx * 0.06, 1.68, 0.78), (sx * 0.2, 1.98, 0.7), 0.025, HORN, verts=6)   # antlers
+        limb((sx * 0.2, 1.98, 0.7), (sx * 0.32, 2.12, 0.62), 0.02, HORN, verts=6)
+        limb((sx * 0.15, 1.88, 0.73), (sx * 0.12, 2.05, 0.86), 0.018, HORN, verts=6)
+    # legs mid-gallop: front pair reaching forward, back pair pushing off
+    for sx, z0, z1 in ((-1, 0.42, 0.75), (1, 0.42, 0.6), (-1, -0.42, -0.75), (1, -0.42, -0.6)):
+        knee = (sx * 0.14, 0.45, (z0 + z1) / 2)
+        limb((sx * 0.14, 0.85, z0), knee, 0.07, FUR, r2=0.05)
+        limb(knee, (sx * 0.14, 0.05, z1), 0.045, FUR, r2=0.035)
+        ball(0.09, (sx * 0.14, 0.04, z1), DARKF, seg=8)
+    ball(0.14, (0, 1.05, -0.62), "c_f4ead8", scale=(0.8, 1.0, 0.6))          # white tail
+    finish("deer")
+
+
+def mountain():
+    """Far peak for the skyline: 1 unit wide and 1 high on the origin, jagged sides, snow on top. Scaled in code."""
+    import random
+    rnd = random.Random(7)
+    bpy.ops.mesh.primitive_cone_add(vertices=9, radius1=0.5, radius2=0.0, depth=1.0, location=B(0, 0.5, 0))
+    o = bpy.context.object
+    for v in o.data.vertices:
+        if v.co.z < 0.4:
+            k = 0.8 + rnd.random() * 0.45
+            v.co.x *= k
+            v.co.y *= k
+            v.co.z += (rnd.random() - 0.5) * 0.12 if v.co.z > -0.45 else 0
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.subdivide(number_cuts=2)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for v in o.data.vertices:
+        if -0.45 < v.co.z < 0.45:
+            f = 1 + (rnd.random() - 0.5) * 0.25
+            v.co.x *= f
+            v.co.y *= f
+    _done(o, "c_2b2c45")
+    bpy.ops.mesh.primitive_cone_add(vertices=9, radius1=0.17, radius2=0.0, depth=0.34, location=B(0, 0.84, 0))
+    _done(bpy.context.object, "c_dfe3f2")
+    finish("mountain")
+
+
 # car, rider and tree now come from CC0 models (tools/import_cc0.py writes them); the
 # functions above stay as the fallback look and are not exported here.
 for f in (person, suitcase, bike3, wheel, drone, rotor, crate,
-          counter, scanner, gate, bench, kiosk, photo, shutter, plant, lamp):
+          counter, scanner, gate, bench, kiosk, photo, shutter, plant, lamp, deer, mountain):
     f()
 building("building_a", 11, "e_ffcd78", "e_78c8ff")
 building("building_b", 23, "e_78c8ff", "e_ff8fa3")

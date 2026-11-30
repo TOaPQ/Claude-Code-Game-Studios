@@ -118,11 +118,27 @@ static class Program
             while (!sim.Finished && sim.T < 400) sim.Step(1f / 60f);
             if (sim.Won) { wins++; tSum += sim.T; }
         }
-        Check(wins >= runs * 0.6, "ride: computer crew arrives in " + wins + "/" + runs + " runs (avg " + (wins > 0 ? tSum / wins : 0).ToString("0") + "s of 130s)");
+        Check(wins >= runs * 0.6, "ride: computer crew arrives in " + wins + "/" + runs + " runs (avg " + (wins > 0 ? tSum / wins : 0).ToString("0") + "s of 135s)");
         // nobody pedalling (person in the power seat, never pressing) must not arrive in time
         var lazy = new RideSim(new RideConfig(), RideSim.Power, 3);
         while (!lazy.Finished && lazy.T < 400) lazy.Step(1f / 60f);
         Check(!lazy.Won, "ride: without pedalling the bike does not arrive (" + lazy.FailWhy + ")");
+        // the steerer matters: a person in the steering seat who never steers crashes into the surprises
+        int idleWins = 0, idleCrash = 0, botCrash = 0, n = 0;
+        for (int seed = 1; seed <= 20; seed++)
+        {
+            var idle = new RideSim(new RideConfig(), RideSim.Steer, seed);
+            while (!idle.Finished && idle.T < 400) { idle.SteerInput = 0; idle.Step(1f / 60f); }
+            if (idle.Won) idleWins++;
+            idleCrash += idle.Crashes;
+            var bot = new RideSim(new RideConfig(), -1, seed);
+            while (!bot.Finished && bot.T < 400) bot.Step(1f / 60f);
+            botCrash += bot.Crashes; n += bot.Hazards.Count;
+        }
+        Check(idleWins <= 4 && idleCrash > botCrash * 2, "ride: without steering the bike crashes into the surprises (arrived " + idleWins + "/20, crashes " + idleCrash + " vs " + botCrash + " with a computer steerer, " + (n / 20) + " surprises per ride)");
+        var kinds = new System.Collections.Generic.HashSet<HazardKind>();
+        foreach (var h in new RideSim(new RideConfig(), -1, 4).Hazards) kinds.Add(h.Kind);
+        Check(kinds.Count == 5, "ride: every kind of surprise appears on one ride (" + kinds.Count + " kinds)");
         var a = new RideSim(new RideConfig(), -1, 9); var b = new RideSim(new RideConfig(), -1, 9);
         for (int i = 0; i < 3000; i++) { a.Step(1f / 60f); b.Step(1f / 60f); }
         Check(a.S == b.S && a.D == b.D, "ride: same seed gives the same ride");

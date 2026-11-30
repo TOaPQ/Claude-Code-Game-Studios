@@ -253,8 +253,16 @@ namespace PartyTrio.ChainDelivery
                 if (e.IsBar) go.transform.rotation = Quaternion.Euler(0, 0, e.Angle(t) * Mathf.Rad2Deg);
                 else
                 {
-                    go.transform.position = U(e.CenterAt(t));
                     bool on = e.On(t);
+                    Vector3 hp = U(e.CenterAt(t));
+                    if (e.Period > 0 && e.MoveAmp <= 0)
+                    {
+                        // a switched-off curtain folds back to a thin strip on the far side: as a full dark
+                        // slab it hid the drones and the cargo from the side camera while they flew through
+                        var hs = go.transform.localScale; hs.z = on ? e.Size.Z : 0.3f; go.transform.localScale = hs;
+                        if (!on) hp.z = cfg.HalfZ - 0.2f;
+                    }
+                    go.transform.position = hp;
                     Prim.Paint(go, on ? Prim.Hex("#ff3b5c") : Prim.Hex("#7a4460"), on ? 0.8f : 0.1f);
                 }
             }

@@ -38,7 +38,7 @@ namespace PartyTrio.ChainDelivery
 
         void Start()
         {
-            Cam.fieldOfView = 50f;
+            Cam.fieldOfView = 62f;
             Sun.color = new Color(0.8f, 0.85f, 1f);
             Sun.intensity = 0.9f;
             Look.Sky(Cam, Sun, Prim.Hex("#3a4bb0"), Prim.Hex("#1a1f44"), Prim.Hex("#0c0f1c"), 70f, 320f);
@@ -70,22 +70,25 @@ namespace PartyTrio.ChainDelivery
             // the street the cargo is carried along, with a pavement and a skyline behind it
             Color road = Prim.Hex("#22273f"), pave = Prim.Hex("#3b4163");
             Look.Skin(Prim.Box(root, "street", new Vector3(mid, -0.5f, 0), new Vector3(len, 1, Z * 2 + 8), road), road, Look.Asphalt, len / 8f, 3);
-            Look.Skin(Prim.Box(root, "pavement", new Vector3(mid, -0.35f, Z + 9), new Vector3(len, 1, 10), pave), pave, Look.Tiles, len / 8f, 1);
             for (float x = x0; x < x1; x += 8f)
-                Prim.Box(root, "dash", new Vector3(x, 0.02f, -Z - 1.5f), new Vector3(3.5f, 0.04f, 0.25f), new Color(0.8f, 0.8f, 0.85f), 0.3f);
+                Prim.Box(root, "dash", new Vector3(x, 0.02f, 0), new Vector3(3.5f, 0.04f, 0.25f), new Color(0.8f, 0.8f, 0.85f), 0.3f);
             var rng = new System.Random(11);
-            for (float x = x0; x < x1;)
+            for (int side = -1; side <= 1; side += 2)
             {
-                float w = 9 + (float)rng.NextDouble() * 9, h = 26 + (float)rng.NextDouble() * 40;
-                var b = Models.Spawn(root, rng.Next(2) == 0 ? "building_a" : "building_b", new Vector3(x + w / 2, 0, Z + 16 + (float)rng.NextDouble() * 6), Color.white, 180f);
-                if (b != null) b.transform.localScale = new Vector3(w, h, 10);
-                else Prim.Box(root, "skyline", new Vector3(x + w / 2, h / 2, Z + 19), new Vector3(w, h, 10), Prim.Hex("#161b30"));
-                x += w + 1.5f;
-            }
-            for (float x = x0 + 6; x < x1; x += 22f)
-            {
-                var lamp = Models.Spawn(root, "lamp", new Vector3(x, 0, Z + 4.5f), Color.white, 90f);
-                Models.Spawn(root, "tree", new Vector3(x + 11, 0, Z + 6f), Color.white, x * 7f);
+                Look.Skin(Prim.Box(root, "pavement", new Vector3(mid, -0.35f, side * (Z + 9)), new Vector3(len, 1, 10), pave), pave, Look.Tiles, len / 8f, 1);
+                for (float x = x0; x < x1;)
+                {
+                    float w = 9 + (float)rng.NextDouble() * 9, h = 26 + (float)rng.NextDouble() * 40;
+                    var b = Models.Spawn(root, rng.Next(2) == 0 ? "building_a" : "building_b", new Vector3(x + w / 2, 0, side * (Z + 16 + (float)rng.NextDouble() * 6)), Color.white, side > 0 ? 180f : 0f);
+                    if (b != null) b.transform.localScale = new Vector3(w, h, 10);
+                    else Prim.Box(root, "skyline", new Vector3(x + w / 2, h / 2, side * (Z + 19)), new Vector3(w, h, 10), Prim.Hex("#161b30"));
+                    x += w + 1.5f;
+                }
+                for (float x = x0 + 6 + (side < 0 ? 11 : 0); x < x1; x += 22f)
+                {
+                    Models.Spawn(root, "lamp", new Vector3(x, 0, side * (Z + 4.5f)), Color.white, side * 90f);
+                    Models.Spawn(root, "tree", new Vector3(x + 11, 0, side * (Z + 6f)), Color.white, x * 7f);
+                }
             }
 
             // solids from the rules: buildings stand on the street, skybridges hang from above
@@ -102,7 +105,7 @@ namespace PartyTrio.ChainDelivery
                 }
                 else
                 {
-                    Look.Skin(Prim.Box(root, "bridge", c + Vector3.forward * 8, new Vector3(size.x, size.y, size.z + 16), bridge), bridge, Look.Concrete, Mathf.Max(1, size.x / 6f), size.y / 6f);
+                    Look.Skin(Prim.Box(root, "bridge", c, new Vector3(size.x, size.y, size.z + 16), bridge), bridge, Look.Concrete, Mathf.Max(1, size.x / 6f), size.y / 6f);
                     Prim.Box(root, "bridgeEdge", new Vector3(c.x, b.Min.Y - 0.08f, c.z), new Vector3(size.x + 0.3f, 0.16f, size.z + 0.3f), Prim.Hex("#ff5db1"), 0.6f);
                 }
             }
@@ -129,8 +132,8 @@ namespace PartyTrio.ChainDelivery
                     go = Prim.Box(root, "electric", U(e.Center), vs, Prim.Hex("#ff3b5c"), 0.8f);
                     if (e.MoveAmp <= 0)
                     {
-                        // a full post on the far kerb only: one on the near kerb would hide the curtain from the side camera
-                        Prim.Box(root, "post", new Vector3(e.Center.X, e.Center.Y, Z + 0.3f), new Vector3(1.6f, e.Size.Y + 1.2f, 0.5f), Prim.Hex("#55597a"));
+                        for (int k = -1; k <= 1; k += 2)   // emitter posts on both kerbs frame the curtain as a gate
+                            Prim.Box(root, "post", new Vector3(e.Center.X, e.Center.Y, k * (Z + 0.3f)), new Vector3(1.6f, e.Size.Y + 1.2f, 0.5f), Prim.Hex("#55597a"));
                         for (int k = -1; k <= 1; k += 2)   // yellow emitter heads mark the gate even while the power is off
                             Prim.Box(root, "emitter", new Vector3(e.Center.X, e.Center.Y + k * (e.Size.Y / 2 + 0.35f), 0), new Vector3(2.2f, 0.7f, Z * 2 + 0.6f), Prim.Hex("#ffd23f"), 0.5f);
                     }
@@ -231,13 +234,14 @@ namespace PartyTrio.ChainDelivery
             var a = sim.Drones[0];
             if (a.Dead <= 0)
             {
-                float x = Mathf.Clamp(Keys.Axis(KeyCode.A, KeyCode.D) + Keys.Axis(KeyCode.LeftArrow, KeyCode.RightArrow), -1, 1);
-                float z = Mathf.Clamp(Keys.Axis(KeyCode.S, KeyCode.W) + Keys.Axis(KeyCode.DownArrow, KeyCode.UpArrow), -1, 1);
+                // the camera looks down the street (+x), so W is forward and A is left (+z)
+                float x = Mathf.Clamp(Keys.Axis(KeyCode.S, KeyCode.W) + Keys.Axis(KeyCode.DownArrow, KeyCode.UpArrow), -1, 1);
+                float z = Mathf.Clamp(Keys.Axis(KeyCode.D, KeyCode.A) + Keys.Axis(KeyCode.RightArrow, KeyCode.LeftArrow), -1, 1);
                 float y = (Keys.Held(KeyCode.Space) || Keys.Held(KeyCode.E) ? 1 : 0) - (Keys.Held(KeyCode.Q) ? 1 : 0);
                 a.Input = new N.Vector3(x, y, z);
             }
             if (twoPlayer && sim.Drones[1].Dead <= 0)
-                sim.Drones[1].Input = new N.Vector3(Keys.Axis(KeyCode.J, KeyCode.L), Keys.Axis(KeyCode.U, KeyCode.O), Keys.Axis(KeyCode.K, KeyCode.I));
+                sim.Drones[1].Input = new N.Vector3(Keys.Axis(KeyCode.K, KeyCode.I), Keys.Axis(KeyCode.U, KeyCode.O), Keys.Axis(KeyCode.L, KeyCode.J));
         }
 
         void Finish()
@@ -267,8 +271,8 @@ namespace PartyTrio.ChainDelivery
                     Vector3 hp = U(e.CenterAt(t));
                     if (e.Period > 0 && e.MoveAmp <= 0)
                     {
-                        // a switched-off curtain folds back to a thin strip on the far side: as a full dark
-                        // slab it hid the drones and the cargo from the side camera while they flew through
+                        // a switched-off curtain folds back to a thin strip against one post: as a full dark
+                        // slab it would hide the way ahead from the camera behind the group
                         var hs = go.transform.localScale; hs.z = on ? e.Size.Z : 0.3f; go.transform.localScale = hs;
                         if (!on) hp.z = cfg.HalfZ - 0.2f;
                     }
@@ -310,15 +314,23 @@ namespace PartyTrio.ChainDelivery
                 Prim.Paint(chainGo[i], taut ? Prim.Hex(DroneHex[i]) : Prim.Hex("#8a90ad"), taut ? 0.9f : 0f);
                 sum += p.y;
             }
-            // side-on camera that travels along the street a little ahead of the group
-            float target = Mathf.Clamp((sum / sim.Drones.Count + sim.TrayC.Y) / 2, 7f, cfg.Top - 10f);
+            // camera behind the group looking down the street, a little above so the tray top and its tilt read clearly
+            float target = Mathf.Clamp((sum / sim.Drones.Count + sim.TrayC.Y) / 2, 4f, cfg.Top - 4f);
             camH = Mathf.Lerp(camH, target, 1 - Mathf.Exp(-Time.deltaTime * 3));
-            camX = Mathf.Lerp(camX, sim.TrayC.X + 6f, 1 - Mathf.Exp(-Time.deltaTime * 4));
+            camX = Mathf.Lerp(camX, sim.TrayC.X, 1 - Mathf.Exp(-Time.deltaTime * 4));
             if (shake > 0) shake = Mathf.Max(0, shake - Time.deltaTime * 2);
             Vector3 jitter = Random.insideUnitSphere * shake;
-            Vector3 eye = new Vector3(camX, camH + 7, -cfg.HalfZ - 24);   // close and a little above, so the tray top and the cargo on it can be read
+            Vector3 eye = new Vector3(camX - 13f, camH + 5f, 0);
+            // never sit inside a building or a skybridge: in the tunnel the camera drops under the bridge
+            foreach (var b in sim.Solids)
+            {
+                if (eye.x < b.Min.X - 1.5f || eye.x > b.Max.X + 1.5f) continue;
+                if (b.Min.Y > 0.01f) eye.y = Mathf.Min(eye.y, b.Min.Y - 1.2f);
+                else eye.y = Mathf.Max(eye.y, b.Max.Y + 1.2f);
+            }
+            eye.y = Mathf.Min(eye.y, cfg.Top + 2f);
             Cam.transform.position = eye + jitter;
-            Cam.transform.rotation = Quaternion.LookRotation(new Vector3(camX, camH, 0) - eye);
+            Cam.transform.rotation = Quaternion.LookRotation(new Vector3(camX + 14f, camH - 1.5f, 0) - eye);
         }
 
         public override void DrawHud()
@@ -406,7 +418,7 @@ namespace PartyTrio.ChainDelivery
             Hud.Text("두 번째 드론", x + 400, y + 196, 200, 24, 15, Hud.Dim);
             if (Hud.Toggle(x + 400, y + 226, 130, 40, "컴퓨터", !twoPlayer)) twoPlayer = false;
             if (Hud.Toggle(x + 545, y + 226, 130, 40, "둘이 한 키보드", twoPlayer)) twoPlayer = true;
-            Hud.Text("나: A/D(또는 ← →) 좌우, W/S 앞뒤, Space 위로, Q 아래로\n2P: IJKL 이동, O 위로, U 아래로\nP 일시정지, R 다시 시작",
+            Hud.Text("나: W/S(또는 ↑ ↓) 앞뒤, A/D(또는 ← →) 좌우, Space 위로, Q 아래로\n2P: I/K 앞뒤, J/L 좌우, O 위로, U 아래로\nP 일시정지, R 다시 시작",
                 x + 40, y + 296, 640, 90, 17, Hud.Ink);
             if (Hud.Button(x + 210, y + 420, 300, 60, "출발 (Enter)", 24)) Begin();
         }

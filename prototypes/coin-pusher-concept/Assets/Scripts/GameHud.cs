@@ -230,7 +230,7 @@ namespace CoinPusher
                 Color c = f.c; c.a = Mathf.Clamp01(1.4f - f.age * 1.3f);
                 Hud.WorldLabel(Cam, f.p, f.t, 17, c);
             }
-            float py = 318;
+            float py = MgActive ? MgY + MgH + 8 : 318; // alerts drop below the mini-game panel while one is open
             float cxl = HudColumn, cww = w - HudColumn * 2;
             for (int i = pops.Count - 1; i >= 0; i--)
             {

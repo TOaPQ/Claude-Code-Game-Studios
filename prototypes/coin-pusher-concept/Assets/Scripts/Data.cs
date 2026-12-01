@@ -51,7 +51,7 @@ namespace CoinPusher
     {
         // ----- run structure -----
         public const int Rounds = 8;
-        public static readonly double[] Targets = { 300, 700, 1200, 3000, 9000, 20000, 40000, 80000 };
+        public static readonly double[] Targets = { 300, 800, 4000, 15000, 45000, 100000, 200000, 300000 };
         public const double EndlessX = 3;
         public const int StartCash = 4, ClearCash = 4, OverCashMax = 4;
         public const float OverCashStep = 0.5f;
@@ -94,12 +94,14 @@ namespace CoinPusher
 
         // ----- pachinko-style draws while coins pour (GameMini.cs) -----
         /// <summary>Coins into the gold pocket per draw, and how many draws can wait (보류 lamps).</summary>
-        public const int CheckerNeed = 5, StockMax = 4;
+        public const int CheckerNeed = 10, StockMax = 3;
         /// <summary>The machine runs at this time scale while a mini-game is open.</summary>
         public const float MgSlow = 0.2f, MgTimeout = 7f, MgResultHold = 1.3f;
         /// <summary>Slot reel speed in symbols per second. Flipper: seconds for the first ball to fall, hit window (fraction of the field).</summary>
         public const float ReelSpeed = 9f, FlipFall = 1.1f, FlipWindow = 0.18f, LampSpeed = 11f;
-        public const int LampCoast = 3, JpGold = 12, JpCopper = 40;
+        public const int LampCoast = 3, JpGold = 8, JpCopper = 20;
+        /// <summary>Mini-game payouts in coins: a gold, silver or copper result, a miss, and the best ordinary slot line (three coppers).</summary>
+        public const int MgGold = 3, MgSilver = 4, MgCopper = 6, MgMiss = 2, MgBig = 12;
 
         // ----- combo, lane, timing, fever -----
         public const float ComboStep = 0.05f, ComboTime = 1.7f, ComboTimeMin = 0.7f, ComboTimeDecay = 0.008f, ComboTimeFever = 1.9f;

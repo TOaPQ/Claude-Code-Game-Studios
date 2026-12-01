@@ -109,12 +109,13 @@ namespace CoinPusher
 
         void SlotTick(float udt, bool press)
         {
+            // The press is judged against what was on screen: stop first, then move this frame.
+            if (press || mgT > Data.MgTimeout) StopReel();
             for (int i = 0; i < 3; i++)
             {
                 if (reelTo[i] < 0) reel[i] += Data.ReelSpeed * udt;
                 else reel[i] = Mathf.MoveTowards(reel[i], reelTo[i], Data.ReelSpeed * 1.5f * udt);
             }
-            if (press || mgT > Data.MgTimeout) StopReel();
             if (reelsStopped == 3 && Mathf.Abs(reel[2] - reelTo[2]) < 0.001f) SlotPay();
         }
 
@@ -141,16 +142,16 @@ namespace CoinPusher
             {
                 switch (a)
                 {
-                    case 1: Pay("금화 셋!", "금화 8닢", "gold", 8); break;
-                    case 2: Pay("은화 셋!", "은화 15닢", "silver", 15); break;
-                    case 3: Pay("구리 셋!", "구리 30닢", "copper", 30); break;
-                    case 4: Pay("폭탄 셋!", "폭탄 3개가 떨어진다", "tnt", 3); break;
-                    default: Pay("단골 셋!", "단골 동전 1닢 + 금화 3닢", "star", 1); Rain(3, "gold"); break;
+                    case 1: Pay("금화 셋!", "gold", Data.MgBig / 3); break;
+                    case 2: Pay("은화 셋!", "silver", Data.MgBig / 2); break;
+                    case 3: Pay("구리 셋!", "copper", Data.MgBig); break;
+                    case 4: Pay("폭탄 셋!", "tnt", 2); break;
+                    default: Pay("단골 셋!", "star", 1); break;
                 }
             }
-            else if (sevens == 2) Pay("7 두 개", "금화 4닢", "gold", 4);
-            else if (a == b || b == c || a == c) Pay("짝", "구리 10닢", "copper", 10);
-            else Pay("아깝다", "구리 4닢", "copper", 4);
+            else if (sevens == 2) Pay("7 두 개", "gold", Data.MgGold);
+            else if (a == b || b == c || a == c) Pay("짝", "copper", Data.MgCopper);
+            else Pay("아깝다", "copper", Data.MgMiss);
         }
 
         // ------------------------------------------------------------ flipper
@@ -158,10 +159,10 @@ namespace CoinPusher
         void FlipTick(float udt, bool press)
         {
             if (ball >= 3) { if (mgResult == null) FlipPay(); return; }
-            ballT += udt;
-            float y = BallY();
+            float y = BallY(); // where the ball was drawn last frame: the press is judged against that
             if (!ballHit)
             {
+                ballT += udt;
                 if (press)
                 {
                     float err = Mathf.Abs(y - 1f);
@@ -192,11 +193,14 @@ namespace CoinPusher
         {
             int jp = 0, gold = 0, silver = 0, copper = 0;
             foreach (int g in ballGot) { if (g == 2) jp++; else if (g == 3) gold++; else if (g == 1) silver++; else if (g == 0 || g == 4) copper++; }
-            if (jp > 0) { Jackpot(); if (gold + silver > 0) { Rain(gold * 4, "gold"); Rain(silver * 6, "silver"); } return; }
-            int n = gold * 4 + silver * 6 + copper * 10;
-            if (n == 0) { Pay("전부 놓쳤다", "구리 3닢", "copper", 3); return; }
-            Rain(gold * 4, "gold"); Rain(silver * 6, "silver"); Rain(copper * 10, "copper");
-            Done(gold > 0 ? "금화 포켓!" : "들어갔다", (gold > 0 ? "금화 " + gold * 4 + " " : "") + (silver > 0 ? "은화 " + silver * 6 + " " : "") + (copper > 0 ? "구리 " + copper * 10 : ""), Hud.Gold);
+            // one ball in a pocket pays a third of what the lamp roulette pays for the same coin
+            int g1 = Mathf.Max(1, Data.MgGold / 2), s1 = Mathf.Max(1, Data.MgSilver / 2), c1 = Mathf.Max(1, Data.MgCopper / 2);
+            // One ball in the JP pocket is a gold prize; the jackpot takes two. A single lucky flip must not be worth a whole round.
+            if (jp >= 2) { Jackpot(); return; }
+            gold += jp * 2;
+            if (gold + silver + copper == 0) { Pay("전부 놓쳤다", "copper", Data.MgMiss); return; }
+            Rain(gold * g1, "gold"); Rain(silver * s1, "silver"); Rain(copper * c1, "copper");
+            Done(jp > 0 ? "JP 포켓 1개! (2개면 잭팟)" : gold > 0 ? "금화 포켓!" : "들어갔다", ((gold > 0 ? "금화 " + gold * g1 + "닢  " : "") + (silver > 0 ? "은화 " + silver * s1 + "닢  " : "") + (copper > 0 ? "구리 " + copper * c1 + "닢" : "")).Trim(), gold > 0 ? Hud.Gold : Hud.Ink);
         }
 
         // ------------------------------------------------------------ lamp roulette
@@ -205,13 +209,13 @@ namespace CoinPusher
         {
             if (!lampPressed)
             {
-                lampPos += Data.LampSpeed * udt;
                 if (press || mgT > Data.MgTimeout)
                 {
                     lampPressed = true;
-                    lampTo = Mathf.Floor(lampPos) + Data.LampCoast;
+                    lampTo = Mathf.Floor(lampPos) + Data.LampCoast; // counted from the lamp that was lit when pressed
                     Tone(700, 0.05f, 0.12f);
                 }
+                else lampPos += Data.LampSpeed * udt;
             }
             else
             {
@@ -229,15 +233,15 @@ namespace CoinPusher
             switch (Lamps[Mod(Mathf.RoundToInt(lampTo), 12)])
             {
                 case "JP": Jackpot(); break;
-                case "금화": Pay("금화", "금화 5닢", "gold", 5); break;
-                case "은화": Pay("은화", "은화 8닢", "silver", 8); break;
-                case "구리": Pay("구리", "구리 12닢", "copper", 12); break;
+                case "금화": Pay("금화", "gold", Data.MgGold); break;
+                case "은화": Pay("은화", "silver", Data.MgSilver); break;
+                case "구리": Pay("구리", "copper", Data.MgCopper); break;
                 case "피버": R.StartFever(true); Done("피버!", "동전 비 · 전부 2배", Hud.Sky); break;
                 case "특수":
                     string[] sp = { "multi", "star", "tnt" };
                     string t = sp[rnd.Next(sp.Length)];
-                    Pay("특수 동전", Data.Coins[t].n + " 1닢", t, 1); break;
-                default: Pay("꽝", "구리 3닢", "copper", 3); break;
+                    Pay("특수 동전", t, 1); break;
+                default: Pay("꽝", "copper", Data.MgMiss); break;
             }
         }
 
@@ -252,10 +256,12 @@ namespace CoinPusher
             for (int i = 0; i < 5; i++) Sfx.Beep(523f * Mathf.Pow(1.26f, i), 0.14f, 0.2f);
         }
 
-        void Pay(string title, string sub, string type, int n)
+        /// <summary>Rains n coins of a type; the line under the result always states exactly what was paid.</summary>
+        void Pay(string title, string type, int n)
         {
             Rain(n, type);
-            Done(title, sub, n >= 8 || type == "gold" ? Hud.Gold : Hud.Ink);
+            bool plain = type == "copper" || type == "silver" || type == "gold";
+            Done(title, Data.Coins[type].n + " " + n + (plain ? "닢" : "개"), type == "gold" || !plain || n >= Data.MgBig ? Hud.Gold : Hud.Ink);
         }
 
         void Done(string title, string sub, Color c)
@@ -286,111 +292,124 @@ namespace CoinPusher
 
         // ------------------------------------------------------------ drawing
 
+        const float MgW = 560, MgH = 340, MgY = 70;
+
         void DrawMini()
         {
             if (!MgActive) return;
-            float pw = 520, ph2 = 300, x = (Hud.W - pw) / 2f, y = 96;
-            Hud.Box(x, y, pw, ph2, new Color(0.06f, 0.03f, 0.11f, 0.94f));
+            float pw = MgW, ph2 = MgH, x = (Hud.W - pw) / 2f, y = MgY;
+            Hud.Box(x, y, pw, ph2, new Color(0.06f, 0.03f, 0.11f, 0.95f));
             Hud.Outline(x, y, pw, ph2, Hud.Gold);
-            Hud.Glow(mgTitle, x, y + 8, pw, 40, 26, Hud.Gold);
-            float cy = y + 56;
+            Hud.Glow(mgTitle, x, y + 6, pw, 40, 26, Hud.Gold);
+            float cy = y + 52;
             switch (mg)
             {
                 case Mg.Slot: DrawSlot(x, cy, pw); break;
                 case Mg.Flipper: DrawFlipper(x, cy, pw); break;
                 case Mg.Lamp: DrawLamps(x, cy, pw); break;
             }
+            // bottom strip: what to press while playing, what was won once it is over
+            float sy = y + ph2 - 70;
             if (mgResult != null)
             {
-                Hud.Box(x + 40, y + ph2 - 76, pw - 80, 62, new Color(0.03f, 0.02f, 0.06f, 0.92f));
-                Hud.Glow(mgResult, x + 40, y + ph2 - 76, pw - 80, 36, 26, mgCol);
-                Hud.Text(mgSub, x + 40, y + ph2 - 44, pw - 80, 26, 15, Hud.Ink, TextAnchor.MiddleCenter, true);
+                Hud.Box(x + 30, sy, pw - 60, 60, new Color(0.16f, 0.11f, 0.03f, 0.96f), false);
+                Hud.Outline(x + 30, sy, pw - 60, 60, mgCol);
+                Hud.Glow(mgResult, x + 30, sy + 2, pw - 60, 34, 25, mgCol);
+                Hud.Text(mgSub, x + 30, sy + 33, pw - 60, 24, 15, Hud.Ink, TextAnchor.MiddleCenter, true);
             }
             else
             {
-                string hint = mg == Mg.Slot ? "클릭 또는 Space로 릴을 하나씩 멈추기 (7 바로 앞에서 누르면 7로 미끄러짐)"
-                            : mg == Mg.Flipper ? "공이 노란 선에 닿을 때 클릭: 정확할수록 가운데 JP 포켓"
-                            : "클릭하면 불빛이 " + Data.LampCoast + "칸 더 가서 멈춥니다";
-                Hud.Text(hint, x + 16, y + ph2 - 38, pw - 32, 26, 13, Hud.Dim, TextAnchor.MiddleCenter);
+                string hint = mg == Mg.Slot ? "릴을 하나씩 멈추기 · 7 바로 앞에서 눌러도 7로 한 칸 미끄러짐"
+                            : mg == Mg.Flipper ? "공이 노란 선에 닿는 순간 누르기 · 정확할수록 가운데 포켓"
+                            : "누르면 불빛이 정확히 " + Data.LampCoast + "칸 더 가서 멈춤";
+                float kw = Hud.Width("클릭 / Space", 13, true) + 22;
+                Hud.Tag(x + (pw - kw) / 2f, sy + 2, "클릭 / Space", Hud.Gold, Hud.DarkInk, 13, 24);
+                Hud.Text(hint, x + 16, sy + 30, pw - 32, 22, 14, Hud.Ink, TextAnchor.MiddleCenter, true);
                 Hud.Bar(x + 16, y + ph2 - 10, pw - 32, 4, 1f - Mathf.Clamp01(mgT / Data.MgTimeout), Hud.Faint, Hud.Gold);
             }
         }
 
         void DrawSlot(float x, float y, float pw)
         {
-            float rw = 120, rh = 150, gap = 18, rx0 = x + (pw - rw * 3 - gap * 2) / 2f;
+            const float rw = 124, rh = 168, gap = 16, row = 56;
+            float rx0 = x + (pw - rw * 3 - gap * 2) / 2f, mid = y + rh / 2f;
             for (int i = 0; i < 3; i++)
             {
                 float rx = rx0 + i * (rw + gap);
                 Hud.Box(rx, y, rw, rh, new Color(0.96f, 0.93f, 0.85f), false);
+                Hud.Rect(rx + 3, mid - row / 2f, rw - 6, row, new Color(1f, 0.82f, 0.25f, 0.45f)); // the pay line row
                 var strip = Strips[i];
                 float p = reel[i];
                 int baseI = Mathf.FloorToInt(p);
                 float frac = p - baseI;
-                for (int k = -1; k <= 2; k++)
+                GUI.BeginGroup(new Rect(rx, y, rw, rh)); // symbols are clipped to the reel window
+                for (int k = -2; k <= 3; k++)
                 {
-                    // symbol baseI + k sits at row (k - frac); row 0 = centre, rows run downwards as the reel spins
-                    float row = k - frac;
-                    float sy = y + rh / 2f - 30 + row * 56;
-                    if (sy < y - 30 || sy > y + rh - 30) continue;
+                    // symbol baseI + k sits (k - frac) rows below the pay line and moves up as the reel turns
+                    float sy = rh / 2f - 30 + (k - frac) * row;
+                    if (sy < -60 || sy > rh) continue;
                     int s = strip[Mod(baseI + k, strip.Length)];
-                    if (s == 0) Hud.Text("7", rx, sy, rw, 60, 54, new Color(0.85f, 0.1f, 0.15f), TextAnchor.MiddleCenter, true);
-                    else Hud.CoinIcon(SymCoin[s], rx + rw / 2f - 26, sy + 4, 52);
+                    if (s == 0) Hud.Text("7", 0, sy, rw, 60, 54, new Color(0.85f, 0.1f, 0.15f), TextAnchor.MiddleCenter, true);
+                    else Hud.CoinIcon(SymCoin[s], rw / 2f - 25, sy + 5, 50);
                 }
-                Hud.Fade(rx, y, rw, 34, new Color(0.06f, 0.03f, 0.11f, 0.85f), true);
-                Hud.Fade(rx, y + rh - 34, rw, 34, new Color(0.06f, 0.03f, 0.11f, 0.85f));
-                bool stopped = reelTo[i] >= 0;
-                Hud.Outline(rx, y, rw, rh, stopped ? Hud.Gold : (i == reelsStopped ? Hud.Mint : Hud.Faint));
+                GUI.EndGroup();
+                Hud.Fade(rx, y, rw, 30, new Color(0.06f, 0.03f, 0.11f, 0.8f), true);
+                Hud.Fade(rx, y + rh - 30, rw, 30, new Color(0.06f, 0.03f, 0.11f, 0.8f));
+                bool stopped = reelTo[i] >= 0, next = !stopped && i == reelsStopped && mgResult == null;
+                Hud.Outline(rx, y, rw, rh, stopped ? Hud.Gold : next ? Hud.Mint : Hud.Faint);
+                if (next) Hud.Tag(rx + rw / 2f - 27, y + rh - 12, "STOP", Hud.Mint, Hud.DarkInk, 12, 22);
             }
-            Hud.Rect(rx0 - 10, y + rh / 2f - 1, rw * 3 + gap * 2 + 20, 2, new Color(1f, 0.3f, 0.3f, 0.6f));
+            // pay line pointers either side
+            Hud.Rect(rx0 - 16, mid - 3, 12, 6, Hud.Bad); Hud.Rect(rx0 + rw * 3 + gap * 2 + 4, mid - 3, 12, 6, Hud.Bad);
+            Hud.Text("7 7 7 = 잭팟  ·  같은 그림 셋 = 큰 상  ·  둘 = 작은 상", x, y + rh + 12, pw, 20, 12, Hud.Dim, TextAnchor.MiddleCenter);
         }
 
         void DrawFlipper(float x, float y, float pw)
         {
-            float fw = 260, fx = x + (pw - fw) / 2f, top = y + 44, bottom = y + 170;
-            Hud.Box(fx, y, fw, 196, new Color(0.1f, 0.06f, 0.18f), false);
+            float fw = 300, fx = x + (pw - fw) / 2f, top = y + 46, bottom = y + 176, fh = 206;
+            Hud.Box(fx, y, fw, fh, new Color(0.1f, 0.06f, 0.18f), false);
             float pk = fw / Pockets.Length;
             for (int i = 0; i < Pockets.Length; i++)
             {
-                bool jp = i == 2;
-                Hud.Box(fx + i * pk + 3, y + 4, pk - 6, 32, jp ? Hud.Gold : new Color(0.22f, 0.16f, 0.32f), false);
-                Hud.Text(Pockets[i], fx + i * pk, y + 4, pk, 32, jp ? 15 : 12, jp ? Hud.DarkInk : Hud.Ink, TextAnchor.MiddleCenter, true);
+                bool jp = i == 2, gold = i == 3;
+                Hud.Box(fx + i * pk + 3, y + 4, pk - 6, 32, jp ? Hud.Gold : gold ? new Color(0.55f, 0.42f, 0.12f) : new Color(0.22f, 0.16f, 0.32f), false);
+                Hud.Text(Pockets[i], fx + i * pk, y + 4, pk, 32, jp ? 16 : 13, jp ? Hud.DarkInk : Hud.Ink, TextAnchor.MiddleCenter, true);
             }
-            float line = top + (bottom - top) * 1f;
-            Hud.Rect(fx + 10, line - (bottom - top) * Data.FlipWindow, fw - 20, (bottom - top) * Data.FlipWindow * 2, new Color(1f, 0.85f, 0.3f, 0.12f));
-            Hud.Rect(fx + 10, line - 1, fw - 20, 3, Hud.Gold);
-            // flipper
+            float span = bottom - top, line = bottom;
+            Hud.Rect(fx + 10, line - span * Data.FlipWindow, fw - 20, span * Data.FlipWindow * 2, new Color(1f, 0.85f, 0.3f, 0.16f)); // any hit counts in here
+            Hud.Rect(fx + 10, line - 2, fw - 20, 4, Hud.Gold);
+            Hud.Text("여기서!", fx + fw - 74, line - 22, 64, 18, 12, Hud.Gold, TextAnchor.MiddleRight, true);
             bool up = ballHit && ballHitT < 0.15f;
-            Hud.Box(fx + fw / 2f - 50, line + (up ? 2 : 10), 100, 10, up ? Hud.Mint : Hud.Ink, false, true);
-            // ball
+            Hud.Rect(fx + fw / 2f - 46, line + (up ? 4 : 12), 92, 8, up ? Hud.Mint : Hud.Ink); // the flipper
             if (ball < 3)
             {
-                float by;
-                float bxp = fx + fw / 2f;
-                if (!ballHit) by = top + (bottom - top) * BallY();
+                float by, bxp = fx + fw / 2f;
+                if (!ballHit) by = top + span * Mathf.Min(BallY(), 1f + Data.FlipWindow);
                 else
                 {
                     float k = Mathf.Clamp01(ballHitT / 0.4f);
-                    float tx = fx + (ballRes + 0.5f) * pk;
-                    bxp = Mathf.Lerp(bxp, tx, k);
+                    bxp = Mathf.Lerp(bxp, fx + (ballRes + 0.5f) * pk, k);
                     by = Mathf.Lerp(line, y + 20, k);
                 }
-                Hud.Disc(bxp - 11, by - 11, 22, new Color(0.92f, 0.94f, 1f));
-                Hud.Disc(bxp - 6, by - 8, 8, new Color(1, 1, 1, 0.7f));
+                Hud.Disc(bxp - 13, by - 13, 26, new Color(0.92f, 0.94f, 1f));
+                Hud.Disc(bxp - 7, by - 9, 9, new Color(1, 1, 1, 0.7f));
             }
-            // balls left / results
+            // the three balls: waiting, in play, and what each one got
+            Hud.Text("공", fx + fw + 14, y + 4, 30, 20, 12, Hud.Dim, TextAnchor.MiddleLeft, true);
             for (int i = 0; i < 3; i++)
             {
-                float dx = x + pw - 74 + i * 20;
                 Color c = i < ball ? (ballGot[i] == 2 ? Hud.Gold : ballGot[i] >= 0 ? Hud.Mint : Hud.Bad) : i == ball ? Hud.Ink : Hud.Faint;
-                Hud.Disc(dx, y + 8, 14, c);
+                Hud.Disc(fx + fw + 14, y + 30 + i * 26, 18, c);
+                if (i < ball) Hud.Text(ballGot[i] >= 0 ? Pockets[ballGot[i]] : "놓침", fx + fw + 38, y + 28 + i * 26, 70, 22, 12, Hud.Ink, TextAnchor.MiddleLeft, true);
             }
+            Hud.Text("JP 포켓 2개 = 잭팟", x + 8, y + 4, fx - x - 16, 40, 12, Hud.Dim, TextAnchor.UpperLeft);
         }
 
         void DrawLamps(float x, float y, float pw)
         {
-            float cx = x + pw / 2f, cy = y + 92, r = 86;
+            float cx = x + pw / 2f, cy = y + 104, r = 84;
             int on = Mod(Mathf.FloorToInt(lampPos), 12);
+            int stop = lampPressed ? Mod(Mathf.RoundToInt(lampTo), 12) : -1;
             for (int i = 0; i < 12; i++)
             {
                 float a = i * Mathf.PI * 2f / 12f;
@@ -398,13 +417,15 @@ namespace CoinPusher
                 bool lit = i == on;
                 string l = Lamps[i];
                 Color baseC = l == "JP" ? Hud.Gold : l == "피버" ? Hud.Sky : l == "특수" ? Hud.Violet : l == "금화" ? new Color(0.85f, 0.65f, 0.2f) : l == "꽝" ? new Color(0.3f, 0.25f, 0.35f) : new Color(0.45f, 0.35f, 0.5f);
-                float d = lit ? 52 : 42;
-                if (lit) Hud.Disc(lx - 34, ly - 34, 68, new Color(1f, 0.95f, 0.6f, 0.35f));
-                Hud.Disc(lx - d / 2f, ly - d / 2f, d, lit ? Color.Lerp(baseC, Color.white, 0.55f) : baseC * 0.75f + new Color(0, 0, 0, 0.25f));
-                Hud.Text(l, lx - 30, ly - 12, 60, 24, l.Length > 1 ? 12 : 14, lit ? Hud.DarkInk : Hud.Ink, TextAnchor.MiddleCenter, true);
+                bool bright = l == "JP" || l == "피버" || l == "금화" || l == "특수";
+                float d = lit ? 50 : 40;
+                if (i == stop && !lit) Hud.Disc(lx - 25, ly - 25, 50, new Color(1f, 1f, 1f, 0.22f)); // where the light will stop
+                if (lit) Hud.Disc(lx - 33, ly - 33, 66, new Color(1f, 0.95f, 0.6f, 0.4f));
+                Hud.Disc(lx - d / 2f, ly - d / 2f, d, lit ? Color.Lerp(baseC, Color.white, 0.6f) : bright ? baseC * 0.85f + new Color(0, 0, 0, 0.15f) : baseC);
+                Hud.Text(l, lx - 30, ly - 12, 60, 24, l.Length > 1 ? 12 : 14, lit || bright ? Hud.DarkInk : Hud.Ink, TextAnchor.MiddleCenter, true);
             }
-            Hud.Disc(cx - 30, cy - 30, 60, new Color(0.15f, 0.1f, 0.25f));
-            Hud.Text(lampPressed ? "멈추는 중" : "STOP", cx - 40, cy - 12, 80, 24, 13, lampPressed ? Hud.Dim : Hud.Gold, TextAnchor.MiddleCenter, true);
+            Hud.Disc(cx - 34, cy - 34, 68, new Color(0.15f, 0.1f, 0.25f));
+            Hud.Text(lampPressed ? "멈추는 중" : "STOP", cx - 40, cy - 12, 80, 24, lampPressed ? 12 : 16, lampPressed ? Hud.Dim : Hud.Gold, TextAnchor.MiddleCenter, true);
         }
 
         /// <summary>The four 보류 lamps and the pocket meter, drawn in the bottom bar while coins pour.</summary>

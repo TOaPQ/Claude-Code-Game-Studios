@@ -45,6 +45,8 @@ namespace CoinPusher
         public static bool Auto;
         public static int AutoChar;
         public static bool AutoBuy = true;
+        /// <summary>Test bot aims at the densest pile near the front edge instead of at random.</summary>
+        public static bool AutoSmart;
         /// <summary>Seconds (real time) the bot waits on the title and shop screens before acting.</summary>
         public static float AutoMenuDelay;
         float autoMenuT;
@@ -1046,6 +1048,25 @@ namespace CoinPusher
                 botT = 0;
                 if (R.prizes.Count > 0 && rnd.NextDouble() < 0.25) { UsePrize(0); return; }
                 aimYaw = Rand(-30f, 30f); aimPow = Rand(0.35f, 1f);
+                if (AutoSmart)
+                {
+                    // sensible aim: of 40 random aims, take the one whose landing ring covers the most coins near the front edge
+                    float best = -1f, by = aimYaw, bp = aimPow;
+                    for (int k = 0; k < 40; k++)
+                    {
+                        aimYaw = Rand(-36f, 36f); aimPow = Rand(0.3f, 1f); Predict();
+                        if (!aimValid) continue;
+                        float sc = 0;
+                        foreach (var c in coins)
+                        {
+                            if (c == null || c.state != 1 || c.rb.position.z < Data.EdgeZ - 4f) continue;
+                            Vector3 d = c.rb.position - aimHit; d.y = 0;
+                            if (d.magnitude < Data.ImpactRad) sc += 1f - d.magnitude / Data.ImpactRad;
+                        }
+                        if (sc > best) { best = sc; by = aimYaw; bp = aimPow; }
+                    }
+                    aimYaw = by; aimPow = bp;
+                }
                 Predict(); Throw();
             }
             else if (resolving)

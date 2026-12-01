@@ -20,9 +20,14 @@ namespace PartyTrio.ChainDelivery
         Phase phase = Phase.Setup;
         int droneCount = 3;
         bool twoPlayer;
+        bool stickMode = true;   // 실제 드론식 조작 (스로틀, 요, 피치, 롤)
         bool paused;
         ChainSim sim;
         float acc, camH, camX, shake;
+        // drone camera: smoothed place, heading, bank and field of view
+        Vector3 camPos;
+        float camYaw = 90f, camRoll, camFov = 84f;
+        bool camSnap;
 
         readonly List<Transform> droneT = new List<Transform>();
         readonly List<Transform[]> rotorT = new List<Transform[]>();
@@ -38,7 +43,7 @@ namespace PartyTrio.ChainDelivery
 
         void Start()
         {
-            Cam.fieldOfView = 62f;
+            Cam.fieldOfView = 84f;
             Sun.color = new Color(0.8f, 0.85f, 1f);
             Sun.intensity = 0.9f;
             Look.Sky(Cam, Sun, Prim.Hex("#3a4bb0"), Prim.Hex("#1a1f44"), Prim.Hex("#0c0f1c"), 70f, 320f);
@@ -51,7 +56,7 @@ namespace PartyTrio.ChainDelivery
         {
             ClearWorld();
             droneT.Clear(); rotorT.Clear(); droneBody.Clear(); chainGo.Clear(); hazardGo.Clear(); gusts.Clear();
-            sim = new ChainSim(new ChainConfig(), droneCount) { TwoPlayer = twoPlayer };
+            sim = new ChainSim(new ChainConfig(), droneCount) { TwoPlayer = twoPlayer, DroneControls = stickMode };
             sim.OnShock = i =>
             {
                 shake = i < 0 ? 0.6f : 0.45f;
@@ -59,6 +64,7 @@ namespace PartyTrio.ChainDelivery
             };
             BuildWorld();
             acc = 0; camH = 10; camX = 0; paused = false;
+            camYaw = 90f; camRoll = 0; camFov = 84f; camSnap = true;
             phase = Phase.Play;
         }
 
@@ -231,6 +237,7 @@ namespace PartyTrio.ChainDelivery
 
         void ReadInput()
         {
+            if (stickMode) { ReadSticks(); return; }
             var a = sim.Drones[0];
             if (a.Dead <= 0)
             {
@@ -242,6 +249,37 @@ namespace PartyTrio.ChainDelivery
             }
             if (twoPlayer && sim.Drones[1].Dead <= 0)
                 sim.Drones[1].Input = new N.Vector3(Keys.Axis(KeyCode.K, KeyCode.I), Keys.Axis(KeyCode.U, KeyCode.O), Keys.Axis(KeyCode.L, KeyCode.J));
+        }
+
+        // Mode 2, like a real remote: left stick throttle and yaw, right stick pitch and roll.
+        // Alone: W/S throttle, A/D yaw, arrows pitch and roll.
+        // Two on one keyboard: 1P W/S A/D + T/G F/H, 2P arrows + I/K J/L.
+        void ReadSticks()
+        {
+            var a = sim.Drones[0];
+            if (a.Dead <= 0)
+            {
+                a.Throttle = Keys.Axis(KeyCode.S, KeyCode.W);
+                a.YawIn = Keys.Axis(KeyCode.A, KeyCode.D);
+                if (twoPlayer)
+                {
+                    a.PitchIn = Keys.Axis(KeyCode.G, KeyCode.T);
+                    a.RollIn = Keys.Axis(KeyCode.F, KeyCode.H);
+                }
+                else
+                {
+                    a.PitchIn = Keys.Axis(KeyCode.DownArrow, KeyCode.UpArrow);
+                    a.RollIn = Keys.Axis(KeyCode.LeftArrow, KeyCode.RightArrow);
+                }
+            }
+            if (twoPlayer && sim.Drones[1].Dead <= 0)
+            {
+                var b = sim.Drones[1];
+                b.Throttle = Keys.Axis(KeyCode.DownArrow, KeyCode.UpArrow);
+                b.YawIn = Keys.Axis(KeyCode.LeftArrow, KeyCode.RightArrow);
+                b.PitchIn = Keys.Axis(KeyCode.K, KeyCode.I);
+                b.RollIn = Keys.Axis(KeyCode.J, KeyCode.L);
+            }
         }
 
         void Finish()
@@ -303,7 +341,8 @@ namespace PartyTrio.ChainDelivery
                 bool dead = d.Dead > 0;
                 droneT[i].position = p;
                 droneT[i].rotation = dead
-                    ? Quaternion.Euler(Mathf.Sin(t * 5 + i) * 40, 0, Mathf.Cos(t * 4 + i) * 40)
+                    ? Quaternion.Euler(Mathf.Sin(t * 5 + i) * 40, d.Manual ? d.Heading : 0, Mathf.Cos(t * 4 + i) * 40)
+                    : d.Manual ? Quaternion.Euler(0, d.Heading, 0) * Quaternion.Euler(d.Pitch, 0, -d.Roll)
                     : Quaternion.Euler(Mathf.Clamp(v.z * 1.5f, -25, 25), 0, Mathf.Clamp(-v.x * 1.5f, -25, 25));
                 Models.Tint(droneBody[i], dead ? Prim.Hex("#555b78") : Prim.Hex(DroneHex[i]), dead ? 0f : 0.6f);
                 foreach (var r in rotorT[i]) r.localRotation = Quaternion.Euler(0, dead ? 0 : t * 2400f, 0);
@@ -314,23 +353,44 @@ namespace PartyTrio.ChainDelivery
                 Prim.Paint(chainGo[i], taut ? Prim.Hex(DroneHex[i]) : Prim.Hex("#8a90ad"), taut ? 0.9f : 0f);
                 sum += p.y;
             }
-            // camera behind the group looking down the street, a little above so the tray top and its tilt read clearly
-            float target = Mathf.Clamp((sum / sim.Drones.Count + sim.TrayC.Y) / 2, 4f, cfg.Top - 4f);
-            camH = Mathf.Lerp(camH, target, 1 - Mathf.Exp(-Time.deltaTime * 3));
-            camX = Mathf.Lerp(camX, sim.TrayC.X, 1 - Mathf.Exp(-Time.deltaTime * 4));
+            // drone camera: rides behind and above my drone, turns with its nose, banks a little with it and
+            // widens with speed. Smoothed so it floats like a gimbal instead of snapping, and wide so the tray,
+            // the other drones and the way ahead all stay in view.
+            var me = sim.Drones[0];
+            Vector3 mp = U(me.P), mv = (mp - U(me.Prev)) / cfg.Step;
+            float yawTarget = me.Manual ? me.Heading : 90f;
+            float bankTarget = me.Manual ? me.Roll * 0.4f : Mathf.Clamp(-mv.z * 1.2f, -10, 10);
+            float tiltTarget = me.Manual ? me.Pitch * 0.25f : 0f;
+            float dtc = Time.deltaTime;
+            camYaw = camSnap ? yawTarget : Mathf.LerpAngle(camYaw, yawTarget, 1 - Mathf.Exp(-dtc * 3.5f));
+            camRoll = Mathf.Lerp(camRoll, bankTarget, 1 - Mathf.Exp(-dtc * 5f));
+            Quaternion yawQ = Quaternion.Euler(0, camYaw, 0);
+            Vector3 fwd = yawQ * Vector3.forward;
+            // halfway between me and the tray, so the whole formation sits in the lower half of the picture
+            Vector3 focus = Vector3.Lerp(mp, U(sim.TrayC), 0.45f);
+            Vector3 want = focus - fwd * 9.5f + Vector3.up * 4.2f;
+            camPos = camSnap ? want : Vector3.Lerp(camPos, want, 1 - Mathf.Exp(-dtc * 4.5f));
+            camSnap = false;
             if (shake > 0) shake = Mathf.Max(0, shake - Time.deltaTime * 2);
             Vector3 jitter = Random.insideUnitSphere * shake;
-            Vector3 eye = new Vector3(camX - 13f, camH + 5f, 0);
+            Vector3 eye = camPos;
             // never sit inside a building or a skybridge: in the tunnel the camera drops under the bridge
             foreach (var b in sim.Solids)
             {
-                if (eye.x < b.Min.X - 1.5f || eye.x > b.Max.X + 1.5f) continue;
+                if (eye.x < b.Min.X - 1.5f || eye.x > b.Max.X + 1.5f || eye.z < b.Min.Z - 1.5f || eye.z > b.Max.Z + 1.5f) continue;
                 if (b.Min.Y > 0.01f) eye.y = Mathf.Min(eye.y, b.Min.Y - 1.2f);
                 else eye.y = Mathf.Max(eye.y, b.Max.Y + 1.2f);
             }
-            eye.y = Mathf.Min(eye.y, cfg.Top + 2f);
+            eye.y = Mathf.Clamp(eye.y, 1.5f, cfg.Top + 2f);
+            eye.z = Mathf.Clamp(eye.z, -cfg.HalfZ - 2.5f, cfg.HalfZ + 2.5f);   // stay inside the street, off the side buildings
+            camX = eye.x + 9.5f;   // labels and hazard timers use this as "where the camera is looking"
+            camH = focus.y;
             Cam.transform.position = eye + jitter;
-            Cam.transform.rotation = Quaternion.LookRotation(new Vector3(camX + 14f, camH - 1.5f, 0) - eye);
+            Vector3 look = focus + fwd * 10f - Vector3.up * (1.2f + tiltTarget * 0.08f);
+            Cam.transform.rotation = Quaternion.LookRotation(look - eye) * Quaternion.Euler(0, 0, camRoll);
+            float speed = new Vector2(mv.x, mv.z).magnitude;
+            camFov = Mathf.Lerp(camFov, 84f + Mathf.Clamp(speed * 0.8f, 0, 8), 1 - Mathf.Exp(-dtc * 2f));
+            Cam.fieldOfView = camFov;
         }
 
         public override void DrawHud()
@@ -390,6 +450,7 @@ namespace PartyTrio.ChainDelivery
             float worst = Mathf.Max(Mathf.Abs(off), offZ);
             Hud.Rect(gx, gy + 68, gw, 6, new Color(0.1f, 0.13f, 0.22f));
             Hud.Rect(gx + gw / 2 + off * (gw / 2 - 6) - 6, gy + 63, 12, 16, worst > 0.7f ? Hud.Bad : worst > 0.35f ? Hud.Warn : Prim.Hex("#c79a55"));
+            DrawOsd();
             if (paused) Hud.Text("일시정지 (P로 계속)", 0, 320, w, 60, 40, Hud.Ink, TextAnchor.MiddleCenter, true);
             if (phase == Phase.End)
             {
@@ -407,10 +468,54 @@ namespace PartyTrio.ChainDelivery
             }
         }
 
+        // drone camera overlay: frame corners, REC, height, speed, heading and where my two sticks are
+        void DrawOsd()
+        {
+            float w = Hud.W, h = Hud.H;
+            Color line = new Color(1f, 1f, 1f, 0.55f);
+            const float m = 10, L = 34, th = 2;
+            Hud.Rect(m, m, L, th, line); Hud.Rect(m, m, th, L, line);
+            Hud.Rect(w - m - L, m, L, th, line); Hud.Rect(w - m - th, m, th, L, line);
+            Hud.Rect(m, h - m - th, L, th, line); Hud.Rect(m, h - m - L, th, L, line);
+            Hud.Rect(w - m - L, h - m - th, L, th, line); Hud.Rect(w - m - th, h - m - L, th, L, line);
+            // centre mark
+            Hud.Rect(w / 2 - 14, h / 2 - 1, 10, 2, line); Hud.Rect(w / 2 + 4, h / 2 - 1, 10, 2, line);
+            Hud.Rect(w / 2 - 1, h / 2 - 14, 2, 10, line);
+            var me = sim.Drones[0];
+            Vector3 v = (U(me.P) - U(me.Prev)) / sim.Cfg.Step;
+            float hdg = Mathf.Repeat(me.Manual ? me.Heading : 90f, 360f);
+            // telemetry card on the left, below the REC line
+            float x = 24, y = 96;
+            Hud.Card(x - 8, y - 8, 196, 118, new Color(0.02f, 0.03f, 0.07f, 0.6f), false);
+            bool rec = Mathf.Repeat(Time.unscaledTime, 1f) < 0.6f;
+            Hud.Rect(x, y + 6, 10, 10, rec ? Hud.Bad : new Color(0.4f, 0.15f, 0.2f));
+            Hud.Text("REC  " + Hud.Clock(sim.T), x + 18, y - 2, 160, 24, 14, Hud.Ink, TextAnchor.MiddleLeft, true);
+            Hud.Text("높이", x, y + 24, 60, 22, 13, Hud.Dim);
+            Hud.Text(me.P.Y.ToString("0.0") + " m", x + 60, y + 24, 110, 22, 15, Hud.Ink, TextAnchor.MiddleRight, true);
+            Hud.Text("속도", x, y + 46, 60, 22, 13, Hud.Dim);
+            Hud.Text(new Vector2(v.x, v.z).magnitude.ToString("0.0") + " m/s", x + 60, y + 46, 110, 22, 15, Hud.Ink, TextAnchor.MiddleRight, true);
+            Hud.Text("방향", x, y + 68, 60, 22, 13, Hud.Dim);
+            Hud.Text(Mathf.RoundToInt(hdg).ToString("000") + "°", x + 60, y + 68, 110, 22, 15, Mathf.Abs(Mathf.DeltaAngle(hdg, 90f)) > 45 ? Hud.Warn : Hud.Ink, TextAnchor.MiddleRight, true);
+            Hud.Text("상승 " + (v.y >= 0 ? "+" : "") + v.y.ToString("0.0"), x, y + 88, 180, 20, 12, Hud.Dim);
+            if (!me.Manual) return;
+            // the two sticks, like on a remote: left throttle and yaw, right pitch and roll
+            float sy = h - 132, sz = 76;
+            for (int k = 0; k < 2; k++)
+            {
+                float sx = 24 + k * (sz + 16);
+                Hud.Card(sx, sy, sz, sz, new Color(0.02f, 0.03f, 0.07f, 0.6f), false);
+                Hud.Rect(sx + sz / 2 - 0.5f, sy + 6, 1, sz - 12, new Color(1, 1, 1, 0.25f));
+                Hud.Rect(sx + 6, sy + sz / 2 - 0.5f, sz - 12, 1, new Color(1, 1, 1, 0.25f));
+                float ax = k == 0 ? me.YawIn : me.RollIn, ay = k == 0 ? me.Throttle : me.PitchIn;
+                Hud.Rect(sx + sz / 2 + ax * (sz / 2 - 10) - 6, sy + sz / 2 - ay * (sz / 2 - 10) - 6, 12, 12, Prim.Hex(DroneHex[0]));
+                Hud.Text(k == 0 ? "스로틀·회전" : "앞뒤·좌우", sx - 8, sy + sz + 2, sz + 16, 18, 11, Hud.Dim, TextAnchor.MiddleCenter);
+            }
+        }
+
         void DrawSetup()
         {
             float w = Hud.W, x = (w - 720) / 2, y = 90;
-            Hud.Rect(x, y, 720, 520, Hud.Panel);
+            Hud.Rect(x, y, 720, 600, Hud.Panel);
             Hud.Rect(x + 16, y, 720 - 32, 5, Prim.Hex("#7dff9b"));   // inset: a full-width bar pokes out past the rounded corners
             Hud.Text("사슬 배달", x, y + 24, 720, 50, 38, Prim.Hex("#7dff9b"), TextAnchor.MiddleCenter, true);
             Hud.Text("드론들이 판 하나의 모서리를 줄로 하나씩 잡고 있고, 짐은 그 판 위에 그냥 얹혀 있습니다. 한 대만 높아지거나 급하게 움직이면 판이 기울고 짐이 미끄러져 떨어집니다. 컴퓨터 일행은 천천히만 따라 올라오니, 키를 오래 누르지 말고 짧게 톡톡 눌러 수평을 맞추며, 건물 사이 거리를 따라 오른쪽 끝 옥상에 판을 내려놓으세요. 전기에 닿은 드론은 잠깐 꺼집니다.",
@@ -421,9 +526,17 @@ namespace PartyTrio.ChainDelivery
             Hud.Text("두 번째 드론", x + 400, y + 196, 200, 24, 15, Hud.Dim);
             if (Hud.Toggle(x + 400, y + 226, 130, 40, "컴퓨터", !twoPlayer)) twoPlayer = false;
             if (Hud.Toggle(x + 545, y + 226, 130, 40, "둘이 한 키보드", twoPlayer)) twoPlayer = true;
-            Hud.Text("나: W/S(또는 ↑ ↓) 앞뒤, A/D(또는 ← →) 좌우, Space 위로, Q 아래로\n2P: I/K 앞뒤, J/L 좌우, O 위로, U 아래로\nP 일시정지, R 다시 시작",
-                x + 40, y + 296, 640, 90, 17, Hud.Ink);
-            if (Hud.Button(x + 210, y + 420, 300, 60, "출발 (Enter)", 24)) Begin();
+            Hud.Text("조작", x + 40, y + 284, 200, 24, 15, Hud.Dim);
+            if (Hud.Toggle(x + 40, y + 314, 200, 40, "실제 드론식 (어려움)", stickMode)) stickMode = true;
+            if (Hud.Toggle(x + 255, y + 314, 150, 40, "간단하게", !stickMode)) stickMode = false;
+            string keys = stickMode
+                ? (twoPlayer
+                    ? "1P: W/S 스로틀(위아래), A/D 회전, T/G 앞뒤 기울기, F/H 좌우 기울기\n2P: ↑ ↓ 스로틀, ← → 회전, I/K 앞뒤 기울기, J/L 좌우 기울기"
+                    : "왼손 W/S 스로틀(위아래), A/D 회전\n오른손 ↑ ↓ 앞뒤 기울기, ← → 좌우 기울기")
+                  + "\n기울인 만큼 밀려가고, 손을 떼도 한참 미끄러집니다. 반대로 기울여 멈추세요. 바람에도 흘러갑니다."
+                : "나: W/S(또는 ↑ ↓) 앞뒤, A/D(또는 ← →) 좌우, Space 위로, Q 아래로\n2P: I/K 앞뒤, J/L 좌우, O 위로, U 아래로";
+            Hud.Text(keys + "\nP 일시정지, R 다시 시작", x + 40, y + 368, 640, 120, 16, Hud.Ink);
+            if (Hud.Button(x + 210, y + 510, 300, 60, "출발 (Enter)", 24)) Begin();
         }
     }
 }

@@ -61,6 +61,22 @@ namespace PartyTrio.ChainDelivery
         public float DeadDamp = 0.995f;
         public float TrayDamp = 0.99f;
         public float WindForce = 12f;
+
+        // Drone sticks (사람이 조종하는 드론, DroneControls on): mode 2 like a real remote.
+        /// <summary>Most the drone tilts when pitch or roll is held, in degrees, and how long it takes to lean over (s).</summary>
+        public float MaxTilt = 28f, TiltTime = 0.22f;
+        /// <summary>Sideways push at full tilt (m/s2). The drone moves because it leans, so it starts and stops late.</summary>
+        public float TiltAcc = 22f;
+        /// <summary>Fastest turn (deg/s) and how fast the turn builds up and dies away (deg/s2).</summary>
+        public float YawRate = 110f, YawAcc = 420f;
+        /// <summary>Climb or dive push at full throttle (m/s2).</summary>
+        public float ClimbAcc = 18f;
+        /// <summary>Lift lost when leaning: a tilted drone sinks unless throttle makes up for it (m/s2 per unit of lost lift).</summary>
+        public float TiltSink = 60f;
+        /// <summary>Air drag per step for a stick-flown drone, sideways and up/down. Near 1 means it coasts a long way.</summary>
+        public float StickDampH = 0.994f, StickDampV = 0.988f;
+        /// <summary>Gusty air that nudges a stick-flown drone off its line (m/s2).</summary>
+        public float Turb = 1.5f;
     }
 
     /// <summary>A drone, a tray corner or the cargo: a point mass moved by position Verlet.</summary>
@@ -73,6 +89,14 @@ namespace PartyTrio.ChainDelivery
         public Vector3 Trim, Pull;
         public float Dead, Imm;
         public int Zaps;
+        /// <summary>Flown with sticks (DroneControls): throttle, yaw, pitch and roll, each -1 to 1.</summary>
+        public bool Manual;
+        public float Throttle, YawIn, PitchIn, RollIn;
+        /// <summary>Heading in degrees like Unity's yaw (90 looks down the street, +x), turn speed, and the lean it has now (degrees, + pitch is nose down).</summary>
+        public float Heading = 90f, YawVel, Pitch, Roll;
+        /// <summary>Unit vectors the nose and the right side point along (flat).</summary>
+        public Vector3 Forward { get { float h = Heading * 0.017453292f; return new Vector3(MathF.Sin(h), 0, MathF.Cos(h)); } }
+        public Vector3 Right { get { float h = Heading * 0.017453292f; return new Vector3(MathF.Cos(h), 0, -MathF.Sin(h)); } }
     }
 
     /// <summary>Axis-aligned solid block.</summary>
@@ -165,6 +189,8 @@ namespace PartyTrio.ChainDelivery
         public bool Auto;
         /// <summary>When true, drone 1 is driven by a second person instead of the computer.</summary>
         public bool TwoPlayer;
+        /// <summary>When true, people fly their drones with sticks like a real remote instead of pushing it around.</summary>
+        public bool DroneControls;
         /// <summary>Raised when a drone is shocked (index) or the cargo is hit (-1).</summary>
         public Action<int> OnShock;
 
@@ -383,6 +409,29 @@ namespace PartyTrio.ChainDelivery
             d.Input = new Vector3(ff.X * Cfg.BotAhead + Clamp(to.X * g - rv.X * k), Clamp(iy), ff.Z * Cfg.BotAhead + Clamp(to.Z * g - rv.Z * k));
         }
 
+        /// <summary>
+        /// A real drone's sticks: yaw turns the nose, pitch and roll lean the drone, and leaning is what pushes it.
+        /// The lean takes time to build and to level out, the drone keeps sliding until you lean the other way,
+        /// leaning costs lift so it sinks, and gusty air keeps nudging it.
+        /// </summary>
+        Vector3 StickFlight(Body d, int i, float dt)
+        {
+            d.YawVel = Toward(d.YawVel, Clamp(d.YawIn) * Cfg.YawRate, Cfg.YawAcc * dt);
+            d.Heading += d.YawVel * dt;
+            float k = 1 - MathF.Exp(-dt / Cfg.TiltTime);
+            d.Pitch += (Clamp(d.PitchIn) * Cfg.MaxTilt - d.Pitch) * k;
+            d.Roll += (Clamp(d.RollIn) * Cfg.MaxTilt - d.Roll) * k;
+            float pr = d.Pitch * 0.017453292f, rr = d.Roll * 0.017453292f;
+            float gain = Cfg.TiltAcc / MathF.Tan(Cfg.MaxTilt * 0.017453292f);
+            Vector3 push = (d.Forward * MathF.Tan(pr) + d.Right * MathF.Tan(rr)) * gain;
+            d.Cmd = new Vector3(0, Toward(d.Cmd.Y, Clamp(d.Throttle), Cfg.Ramp * 1.5f * dt), 0);
+            float lost = 1 - MathF.Cos(pr) * MathF.Cos(rr);
+            Vector3 gust = new Vector3(MathF.Sin(T * 0.73f + i * 2.1f) + 0.5f * MathF.Sin(T * 1.9f + i),
+                                       0.35f * MathF.Sin(T * 1.13f + i * 0.7f),
+                                       MathF.Cos(T * 0.57f + i * 3.3f) + 0.5f * MathF.Sin(T * 2.3f + i * 1.7f)) * Cfg.Turb;
+            return push + new Vector3(0, d.Cmd.Y * Cfg.ClimbAcc - lost * Cfg.TiltSink, 0) + d.Trim + gust;
+        }
+
         static float Clamp(float v) { return v < -1 ? -1 : v > 1 ? 1 : v; }
 
         static float Toward(float a, float b, float step) { return Math.Abs(b - a) <= step ? b : a + Math.Sign(b - a) * step; }
@@ -409,7 +458,10 @@ namespace PartyTrio.ChainDelivery
                 }
                 if (d.Imm > 0) d.Imm -= dt;
                 Vector3 acc;
-                if (d.Dead > 0) { acc = new Vector3(0, -Cfg.Grav * 0.6f, 0); d.Cmd = Vector3.Zero; }
+                bool stick = DroneControls && ((i == 0 && !Auto) || (i == 1 && TwoPlayer));
+                d.Manual = stick;
+                if (d.Dead > 0) { acc = new Vector3(0, -Cfg.Grav * 0.6f, 0); d.Cmd = Vector3.Zero; d.Pitch *= 0.98f; d.Roll *= 0.98f; }
+                else if (stick) acc = StickFlight(d, i, dt);
                 else
                 {
                     Vector3 inp = d.Input;
@@ -423,6 +475,11 @@ namespace PartyTrio.ChainDelivery
                 acc += WindAt(d.P.X) * (d.Dead > 0 ? 0.6f : 1f);
                 float damp = d.Dead > 0 ? Cfg.DeadDamp : Cfg.DroneDamp;
                 Vector3 v = (d.P - d.Prev) * damp;
+                if (d.Manual && d.Dead <= 0)
+                {
+                    v = d.P - d.Prev;
+                    v = new Vector3(v.X * Cfg.StickDampH, v.Y * Cfg.StickDampV, v.Z * Cfg.StickDampH);
+                }
                 d.Prev = d.P;
                 d.P += v + acc * dt2;
                 d.Pull = Vector3.Zero;

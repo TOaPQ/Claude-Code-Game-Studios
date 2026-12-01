@@ -107,6 +107,74 @@ static class Program
             soft.Step();
         }
         Check(!soft.Dropped && soft.Cargo.P.X > 5f, "chain: gentle taps carry the cargo along (" + soft.Cargo.P.X.ToString("0.0") + "m, slid " + Math.Abs(soft.CargoS).ToString("0.00") + "m)");
+        StickFlight();
+    }
+
+    /// <summary>A careful pilot on the drone sticks: holds a height, flies at a set speed along the street and keeps to a lane.</summary>
+    static void Pilot(ChainSim sim, float y, float vx, float z)
+    {
+        var d = sim.Drones[0];
+        var v = (d.P - d.Prev) / sim.Cfg.Step;
+        var f = d.Forward; var r = d.Right;
+        float vf = v.X * f.X + v.Z * f.Z, vr = v.X * r.X + v.Z * r.Z;
+        float ex = vx, ez = z - d.P.Z;
+        float wantF = ex * f.X + ez * 0.5f * f.Z, wantR = ex * r.X + ez * 0.5f * r.Z;
+        d.Throttle = Math.Clamp((y - d.P.Y) * 0.35f - v.Y * 0.5f, -1, 1);
+        d.PitchIn = Math.Clamp((wantF - vf) * 0.22f, -1, 1);
+        d.RollIn = Math.Clamp((wantR - vr) * 0.22f, -1, 1);
+        d.YawIn = Math.Clamp((90f - d.Heading) * 0.04f, -1, 1);
+    }
+
+    static void StickFlight()
+    {
+        Func<ChainSim> lifted = () =>
+        {
+            var s = new ChainSim(new ChainConfig(), 3) { DroneControls = true };
+            for (int i = 0; i < 720 && !s.Finished; i++) { Pilot(s, 8f, 0f, s.Drones[0].P.Z); s.Step(); }
+            return s;
+        };
+        // a careful pilot carries the cargo over the first building and along the street
+        var fly = lifted();
+        Check(!fly.Dropped && fly.TrayC.Y > 3f, "stick: throttle lifts the tray with the cargo on (height " + fly.TrayC.Y.ToString("0.0") + "m)");
+        float z0 = fly.Drones[0].P.Z;
+        for (int i = 0; i < 120 * 25 && !fly.Finished && fly.Cargo.P.X < 55; i++) { Pilot(fly, fly.Cargo.P.X > 14 && fly.Cargo.P.X < 44 ? 15f : 9f, 3.5f, z0); fly.Step(); }
+        Check(!fly.Dropped && fly.Cargo.P.X >= 55, "stick: a careful pilot flies the cargo over the first building (" + fly.Cargo.P.X.ToString("0") + "m in " + fly.T.ToString("0.0") + "s, worst slide " + Math.Abs(fly.CargoS).ToString("0.00") + "m)");
+        // pitch leans the drone and it keeps sliding after the stick is let go
+        var coast = lifted();
+        var c0 = coast.Drones[0];
+        for (int i = 0; i < 72; i++) { c0.PitchIn = 1; c0.Throttle = 0; coast.Step(); }
+        float leaned = c0.Pitch;
+        c0.PitchIn = 0;
+        float xr = c0.P.X;
+        for (int i = 0; i < 120; i++) coast.Step();
+        Check(leaned > 20f && c0.P.X - xr > 1.2f, "stick: holding pitch leans the drone (" + leaned.ToString("0") + " deg) and it slides on after release (" + (c0.P.X - xr).ToString("0.0") + "m in 1s)");
+        // leaning without throttle costs lift
+        var sinkS = lifted();
+        var s0 = sinkS.Drones[0];
+        float yb = s0.P.Y;
+        for (int i = 0; i < 90; i++) { s0.RollIn = 1; s0.Throttle = 0; sinkS.Step(); }
+        Check(s0.P.Y < yb - 0.3f, "stick: leaning hard without throttle sinks the drone (" + (yb - s0.P.Y).ToString("0.0") + "m)");
+        // yaw turns the nose, and pitch then pushes the new way
+        var turn = lifted();
+        var t0 = turn.Drones[0];
+        float h0 = t0.Heading;
+        for (int i = 0; i < 100; i++) { t0.YawIn = 1; t0.Throttle = 0; turn.Step(); }
+        t0.YawIn = 0;
+        for (int i = 0; i < 60; i++) turn.Step();
+        var nf = t0.Forward; var start = t0.P;
+        for (int i = 0; i < 90; i++) { t0.PitchIn = 1; turn.Step(); }
+        var mv = t0.P - start;
+        float along = mv.X * nf.X + mv.Z * nf.Z;
+        Check(t0.Heading - h0 > 60f && along > 0.5f && Math.Abs(mv.Z) > Math.Abs(mv.X) * 0.5f, "stick: yaw turns the nose " + (t0.Heading - h0).ToString("0") + " deg and pitch then flies the new way (" + along.ToString("0.0") + "m)");
+        // hands off: gusts push the drone off its spot, so it has to be corrected
+        var drift = lifted();
+        var d0 = drift.Drones[0];
+        d0.Throttle = d0.PitchIn = d0.RollIn = d0.YawIn = 0;
+        var here = d0.P;
+        for (int i = 0; i < 480; i++) drift.Step();
+        var dv = d0.P - here;
+        float off = MathF.Sqrt(dv.X * dv.X + dv.Z * dv.Z);
+        Check(off > 0.5f, "stick: with hands off, gusts move the drone " + off.ToString("0.0") + "m in 4s");
     }
 
     static void Ride()

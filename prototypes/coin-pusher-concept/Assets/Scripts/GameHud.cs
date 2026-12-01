@@ -80,7 +80,7 @@ namespace CoinPusher
                 }
                 if (Hud.Btn(x + 22, yy + 234, cw - 44, 46, ch.n + "로 시작", Hud.Kind.Primary, 19)) startReq = i;
             }
-            string[] keys = { "마우스 조준", "꾹 누르기 동전", "S 흔들기", "1~3 경품", "Tab 속도", "P 일시정지", "M 소리" };
+            string[] keys = { "마우스 조준 · 클릭 던지기", "쏟아질 때 레인 옮기기", "S 흔들기", "1~3 경품", "Tab 속도", "P 일시정지", "M 소리" };
             float tw = 0;
             foreach (var k in keys) tw += Hud.Width(k, 12, true) + 18 + 8;
             float kx = (w - tw) / 2;
@@ -166,8 +166,8 @@ namespace CoinPusher
             // ---- right column: what you can do
             float rx = w - LW - M; y = M;
             Hud.Box(rx, y, LW, 132, Hud.Panel);
-            Hud.Text("손에 든 동전", rx + 14, y + 10, 140, 18, 12, Hud.Dim);
-            Hud.Text(R.hand.Count + "닢", rx + 120, y + 4, LW - 134, 30, 22, Hud.Ink, TextAnchor.MiddleRight, true);
+            Hud.Text("남은 던지기", rx + 14, y + 10, 140, 18, 12, Hud.Dim);
+            Hud.Text(R.hand.Count + " / " + R.Throws() + "번", rx + 120, y + 4, LW - 134, 30, 22, Hud.Ink, TextAnchor.MiddleRight, true);
             if (R.hand.Count > 0)
             {
                 Hud.CoinIcon(R.hand[0].type, rx + 14, y + 44, 56);
@@ -176,7 +176,7 @@ namespace CoinPusher
                     Hud.CoinIcon(R.hand[i].type, rx + 84 + ((i - 1) % 7) * 26, y + 46 + ((i - 1) / 7) * 28, 23);
                 if (R.hand.Count > 15) Hud.Text("+" + (R.hand.Count - 15), rx + 84, y + 102, LW - 98, 18, 12, Hud.Dim, TextAnchor.MiddleRight);
             }
-            else Hud.Text("손이 비었습니다. 판이 멎으면 정산합니다.", rx + 14, y + 50, LW - 28, 60, 14, Hud.Dim);
+            else Hud.Text("다 던졌습니다. 판이 멎으면 라운드가 끝납니다.", rx + 14, y + 50, LW - 28, 60, 14, Hud.Dim);
             y += 142;
 
             if (play)
@@ -212,6 +212,7 @@ namespace CoinPusher
             if (!play) return;
 
             // ---- over the board: only things that are happening right now
+            DrawTurnBar();
             Hud.WorldLabel(Cam, new Vector3(laneX, 0.1f, Data.EdgeZ + 0.55f), "×" + Data.LaneX.ToString("0"), 17, Hud.Gold);
             if (labels)
             {
@@ -249,6 +250,26 @@ namespace CoinPusher
                     py += 32;
                 }
                 py += 6;
+            }
+        }
+
+        /// <summary>Bottom-centre strip: what the player does right now (aim and throw, or catch with the lane).</summary>
+        void DrawTurnBar()
+        {
+            float bw = 520, bx = (Hud.W - bw) / 2f, by = Hud.H - M - 58;
+            if (CanThrow)
+            {
+                Hud.Box(bx, by, bw, 58, Hud.Panel);
+                Hud.Text("조준", bx + 16, by + 8, 60, 20, 12, Hud.Dim, TextAnchor.MiddleLeft, true);
+                Hud.Text("각도 " + (-aimYaw).ToString("+0;-0;0") + "°   힘 " + Mathf.RoundToInt(aimPow * 100) + "%", bx + 16, by + 26, 220, 26, 18, Hud.Ink, TextAnchor.MiddleLeft, true);
+                if (aimPerfect) Hud.Tag(bx + 236, by + 28, "딱! 자리", Hud.Violet, Hud.DarkInk);
+                Hud.Text("클릭 또는 Space로 던지기", bx + 250, by + 8, bw - 266, 44, 14, Hud.Gold, TextAnchor.MiddleRight, true);
+            }
+            else if (resolving)
+            {
+                Hud.Box(bx, by, bw, 58, Hud.Panel);
+                Hud.Text("쏟아지는 중", bx + 16, by + 8, 120, 20, 12, Hud.Dim, TextAnchor.MiddleLeft, true);
+                Hud.Text("마우스로 황금 레인을 옮겨 떨어지는 동전을 받으세요  ×" + Data.LaneX.ToString("0"), bx + 16, by + 26, bw - 32, 26, 16, Hud.Gold, TextAnchor.MiddleLeft, true);
             }
         }
 

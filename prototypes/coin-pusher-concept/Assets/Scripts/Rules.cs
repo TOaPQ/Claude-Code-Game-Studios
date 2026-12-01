@@ -109,7 +109,9 @@ namespace CoinPusher
         public float ChainMult() { return 1f + Math.Max(0, combo - 1) * (Data.ComboStep + Stat("comboStep")) + potBonus; }
         public double PermMult() { return perm * gx * Stat("payoutX"); }
         public float LaneWidth() { return Data.LaneWidth * (1f + Stat("laneW")); }
-        public float PerfectWindow() { return Data.PerfectWin - Stat("perfectWin"); }
+        /// <summary>Depth of the "딱!" strip in front of the resting pusher. The 딱딱이 chip widens it.</summary>
+        public float PerfectZone() { return Data.PerfectZone + Stat("perfectWin") * 4f; }
+        public int Throws() { return Data.Throws + (int)Stat("throws"); }
         public float BlastRadius() { return Data.BlastRad * (1f + Stat("blastRad")); }
         public float FeverLength() { return Data.FeverTime + Stat("feverTime"); }
         public int TowerMax() { return Data.TowerCap + (int)Stat("towerCap"); }
@@ -141,9 +143,15 @@ namespace CoinPusher
             fallCnt = 0; refund = 0; usedCredit = false; catCash = 0;
             shakes = Data.Shakes + (int)Stat("shake");
             rs = new Tally(); ResetChain();
+            // The hand is this round's throws: deal from the shuffled bag, reshuffling when it runs out.
             hand.Clear();
-            foreach (var e in bag) hand.Add(new HandCoin { type = e.type, bag = e });
-            Shuffle(hand);
+            var deck = new List<HandCoin>();
+            int n = Throws();
+            while (hand.Count < n && bag.Count > 0)
+            {
+                if (deck.Count == 0) { foreach (var e in bag) deck.Add(new HandCoin { type = e.type, bag = e }); Shuffle(deck); }
+                hand.Add(deck[deck.Count - 1]); deck.RemoveAt(deck.Count - 1);
+            }
             world.Pop((round + 1) + " 라운드", "목표 " + Data.Fmt(Target()) + "점", 44, "#ffffff", 1.5f);
             world.Log(Data.Tips[Math.Min(round, Data.Tips.Length - 1)]);
         }
@@ -184,7 +192,6 @@ namespace CoinPusher
             }
             rs.falls++; run.falls++; fallCnt++;
             if (fever <= 0 && ++heat >= heatNeed) StartFever(false);
-            if (fallCnt % Data.RefundEvery == 0 && refund < Data.RefundCap) { refund++; hand.Add(new HandCoin { type = "copper" }); }
             if (fallCnt % Math.Max(1, Data.TowerEvery - (int)Stat("towerGain")) == 0) tower = Math.Min(TowerMax(), tower + 1);
             if (combo >= nextWheel) { nextWheel = nextWheel * 2 + 10; QueueWheel(); }
             if (combo >= Data.TowerAt && !towerDone && tower >= Data.TowerMin) { towerDone = true; CollapseTower(); }

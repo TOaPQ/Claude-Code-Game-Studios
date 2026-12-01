@@ -64,9 +64,29 @@ namespace CoinPusher
         public const int FillShelfLayers = 3, WarmMinSteps = 240, WarmMaxSteps = 1500, WarmFalls = 12;
         public const float DropCd = 0.15f, MaxFrameTime = 1f / 30f;
 
+        // ----- throwing: a few aimed throws per round instead of a stream of drops -----
+        /// <summary>Throws per round. Each throw takes the next coin from the shuffled bag (the bag cycles).</summary>
+        public const int Throws = 10;
+        /// <summary>Pusher strokes after each throw. Between throws the pusher rests at the back.</summary>
+        public const int ThrowStrokes = 2;
+        /// <summary>Launcher just in front of the coin chute, and the fixed launch pitch in degrees.</summary>
+        public const float LaunchY = 3.3f, LaunchZ = 1.3f, LaunchPitch = 32f;
+        /// <summary>Power 0..1 maps to a landing distance (on the plane AimPlaneY) between these.</summary>
+        public const float AimMinD = 1.2f, AimMaxD = 10.6f, AimPlaneY = 0.5f, AimYawMax = 42f;
+        /// <summary>Landing shock: coins within ImpactRad are shoved forward, scaled by landing speed / ImpactRef.</summary>
+        public const float ImpactRad = 2.3f, ImpactForce = 7f, ImpactRef = 18f, PerfectImpact = 2f;
+        /// <summary>"딱!" spot: a strip this deep right in front of the resting pusher.</summary>
+        public const float PerfectZone = 1.1f;
+        /// <summary>Side glass bounce used by the trajectory preview (the physics decides the real one).</summary>
+        public const float WallBounce = 0.35f;
+        /// <summary>A throw is over when the pusher has stopped and nothing has fallen for SettleIdle seconds (SettleMax at most).</summary>
+        public const float SettleIdle = 1.2f, SettleMax = 14f;
+        /// <summary>How fast the gold catch lane follows the player while coins pour (units per second).</summary>
+        public const float LaneMove = 16f;
+
         // ----- combo, lane, timing, fever -----
         public const float ComboStep = 0.05f, ComboTime = 1.7f, ComboTimeMin = 0.7f, ComboTimeDecay = 0.008f, ComboTimeFever = 1.9f;
-        public const float LaneX = 3f, LaneWidth = 2.1f, LaneSpeed = 0.66f;
+        public const float LaneX = 3f, LaneWidth = 2.1f;
         public const float PerfectX = 2f, PerfectWin = 0.72f;
         public const float FeverX = 2f, FeverTime = 5f, HeatGrow = 1.6f, FeverRainEvery = 0.06f;
         public const int HeatNeed = 60;
@@ -101,10 +121,10 @@ namespace CoinPusher
 
         public static readonly string[] Tips =
         {
-            "누르고 있으면 동전이 계속 떨어집니다. 앞으로 떨어진 동전만 점수입니다.",
-            "연달아 떨어뜨리면 묶음이 커집니다. 끊기는 순간 한 번에 정산됩니다.",
+            "마우스로 겨누고 클릭해서 던집니다. 라운드마다 10번뿐이니 떨어질 곳을 잘 고르세요.",
+            "동전이 쏟아지는 동안 마우스로 황금 레인을 옮기세요. 레인으로 떨어진 동전은 3배입니다.",
             "15콤보에 룰렛, 25콤보에 탑이 무너집니다.",
-            "밀대가 가장 뒤에 있을 때 동전이 닿으면 딱! 2배.",
+            "밀대 바로 앞 딱! 자리에 맞히면 충격이 2배, 그 동전도 2배입니다.",
             "목표를 넘긴 만큼 영구 배율이 쌓입니다. 끝까지 미세요.",
             "특수 동전은 떨어져도 다음 라운드에 돌아옵니다.",
             "칩은 같은 것을 또 사면 단계가 오릅니다 (3단계까지).",
@@ -161,7 +181,9 @@ namespace CoinPusher
             Chip("powder", "화약고", "폭발", 5, "폭발에 날린 동전 +1배, 폭발 범위 +25%.", "blastX", 1f, "blastRad", 0.25f);
             Chip("manure", "비료", "농사", 5, "돈나무 값 +1배, 열매 동전 +8닢.", "treeX", 1f, "treeRain", 8f);
             Chip("ranch", "사육장", "동물", 5, "토끼 번식이 빨라지고, 쥐를 잡을 때 티켓 +1 추가.", "breed", 1f, "catCash", 1f);
-            Chip("snap", "딱딱이", "손맛", 5, "딱! 배율 +1, 판정이 넓어진다.", "perfectX", 1f, "perfectWin", 0.14f);
+            Chip("snap", "딱딱이", "손맛", 5, "딱! 배율 +1, 딱! 자리가 넓어진다.", "perfectX", 1f, "perfectWin", 0.14f);
+            Chip("pocket", "큰 손", "손맛", 6, "라운드마다 던지기 +1번.", "throws", 1f);
+            Chip("heavy", "묵직한 손", "손맛", 5, "떨어질 때 충격 범위 +30%.", "impactRad", 0.3f);
             Chip("lane", "넓은 레인", "손맛", 4, "황금 레인이 40% 넓어진다.", "laneW", 0.4f);
             Chip("spin", "룰렛광", "행운", 5, "룰렛이 3콤보 일찍 돈다.", "wheelCut", 3f);
             Chip("keeper", "탑지기", "행운", 5, "탑이 더 빨리, 더 높이 쌓인다.", "towerCap", 15f, "towerGain", 1f);
@@ -176,19 +198,19 @@ namespace CoinPusher
             Chars.Add(new CharDef
             {
                 id = "farmer", n = "농부", hook = "심고, 키우고, 한 번에 터뜨린다", col = "#8fd16a",
-                bagTypes = new[] { "copper", "seed", "water" }, bagCounts = new[] { 110, 4, 6 },
+                bagTypes = new[] { "copper", "seed", "water" }, bagCounts = new[] { 6, 2, 2 },
                 stats = new Dictionary<string, float> { { "treePerm", 0.1f } }, d = "돈나무가 떨어질 때마다 영구 배율 +0.1.",
             });
             Chars.Add(new CharDef
             {
                 id = "keeper", n = "사육사", hook = "판 위에서 저절로 불어나는 동물들", col = "#ffb347",
-                bagTypes = new[] { "copper", "rabbit", "cat", "rat" }, bagCounts = new[] { 105, 4, 2, 5 },
+                bagTypes = new[] { "copper", "rabbit", "cat", "rat" }, bagCounts = new[] { 5, 2, 1, 2 },
                 stats = new Dictionary<string, float> { { "ratSpawn", 2f } }, d = "라운드마다 쥐 2마리가 판에 풀린다 (고양이 먹이).",
             });
             Chars.Add(new CharDef
             {
                 id = "bomber", n = "폭파공", hook = "쌓아 두고 한 방에 날린다", col = "#ff6b5e",
-                bagTypes = new[] { "copper", "tnt", "multi" }, bagCounts = new[] { 110, 5, 2 },
+                bagTypes = new[] { "copper", "tnt", "multi" }, bagCounts = new[] { 6, 3, 1 },
                 stats = new Dictionary<string, float> { { "blastX", 1f } }, d = "폭발에 날린 동전이 2배.",
             });
 

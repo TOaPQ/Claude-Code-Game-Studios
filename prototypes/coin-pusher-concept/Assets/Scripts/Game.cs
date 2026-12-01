@@ -13,14 +13,22 @@ namespace CoinPusher
         public string type;
         public int lv = 1, ate, state;
         public BagEntry bag;
-        public bool perfect, rain;
+        public bool perfect, rain, thrown;
         public float blastT, cd, fuse, age;
         public Rigidbody rb;
         public MeshFilter mf;
         public MeshRenderer mr;
         public MeshCollider mc;
 
-        void OnCollisionEnter(Collision c) { if (state == 0 && game != null) game.Landed(this); }
+        void OnCollisionEnter(Collision c)
+        {
+            if (state != 0 || game == null) return;
+            // A thrown coin that grazes the side glass is still flying: only a surface underneath counts as landing.
+            Vector3 at = transform.position, n = Vector3.up;
+            if (c.contactCount > 0) { var k = c.GetContact(0); at = k.point; n = k.normal; }
+            if (thrown && Mathf.Abs(n.y) < 0.5f) return;
+            game.Landed(this, c.relativeVelocity.magnitude, at);
+        }
     }
 
     /// <summary>
@@ -61,12 +69,18 @@ namespace CoinPusher
         MeshFilter aimMf; MeshRenderer aimMr;
         Rigidbody shelf;
         GameObject perfectLamp;
+        LineRenderer traj; Transform landRing, perfectStrip;
+        Material lampOn, lampOff, ringMat, stripMat;
+        readonly List<Vector3> trajPts = new List<Vector3>();
+        bool resolving, aimValid, aimPerfect;
+        float phEnd, resolveT, aimYaw, aimPow = 0.6f, laneAim, botT;
+        Vector3 aimHit;
         readonly List<GameObject> towerCoins = new List<GameObject>();
         PhysicsMaterial coinPm, feltPm, slickPm, shelfPm;
         ParticleSystem ps;
         Light sun, lampA, lampB, lampC;
 
-        float ph, shelfZ, laneT, laneX, aimX, cd, idle, sinceDrop, touchT, feverRainT;
+        float ph, shelfZ, laneX, cd, idle, sinceDrop, touchT, feverRainT;
         float shk, slowT, flashA, lastTone, bulbT, roundTime;
         bool warm, paused, labels, won, mouseAim = true, piled, titleReq;
         int speed = 1, airborne, charSel, startReq = -1;
@@ -181,6 +195,8 @@ namespace CoinPusher
             Solid("wallR", new Vector3(hw + 0.8f, 1.2f, (gz - 1f) / 2f), new Vector3(1.6f, 3.6f, gz + 1f), slickPm, v, red);
             Solid("outerL", new Vector3(-hw - 1.85f, 1.2f, (gz + ez) / 2f), new Vector3(0.5f, 3.6f, ez - gz), slickPm, v, red);
             Solid("outerR", new Vector3(hw + 1.85f, 1.2f, (gz + ez) / 2f), new Vector3(0.5f, 3.6f, ez - gz), slickPm, v, red);
+            Solid("glassL", new Vector3(-hw - 0.05f, 5.5f, (Data.WallZ + ez) / 2f), new Vector3(0.1f, 5f, ez - Data.WallZ), slickPm, false, red);
+            Solid("glassR", new Vector3(hw + 0.05f, 5.5f, (Data.WallZ + ez) / 2f), new Vector3(0.1f, 5f, ez - Data.WallZ), slickPm, false, red);
             Solid("scraper", new Vector3(0, (st + 0.06f + 8f) / 2f, Data.WallZ - 0.75f), new Vector3(hw * 2f + 3.2f, 8f - st - 0.06f, 1.5f), slickPm, v, dark);
             float tf = Data.TrayFloor, tz = Data.TrayFront;
             Solid("trayFloor", new Vector3(0, tf - 0.25f, (ez + tz) / 2f), new Vector3(hw * 2f + 1.6f, 0.5f, tz - ez + 0.6f), feltPm, v, feltM);
@@ -226,6 +242,63 @@ namespace CoinPusher
             aimBeam = Art.Box(machine, "aimBeam", Vector3.zero, new Vector3(0.05f, 1f, 0.05f), Art.Mat(Color.white, 0, 0.2f, 1f), false).transform;
             aimBeam.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             aimGhost.gameObject.SetActive(false); aimBeam.gameObject.SetActive(false);
+            BuildAimProps();
+        }
+
+        static Material Additive(Texture2D tex, Color c)
+        {
+            var sh = Shader.Find("Legacy Shaders/Particles/Additive");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
+            var m = new Material(sh) { mainTexture = tex };
+            if (m.HasProperty("_TintColor")) m.SetColor("_TintColor", c); else m.color = c;
+            return m;
+        }
+
+        static Texture2D RingTex()
+        {
+            const int n = 128;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f, r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = r > 1f ? 0f : Mathf.Clamp01(1f - Mathf.Abs(r - 0.93f) / 0.06f) + 0.14f * (1f - r);
+                    px[y * n + x] = new Color(1, 1, 1, a);
+                }
+            t.SetPixels(px); t.Apply(true);
+            return t;
+        }
+
+        /// <summary>Dotted trajectory, landing ring (impact radius) and the "딱!" strip.</summary>
+        void BuildAimProps()
+        {
+            var lg = new GameObject("Trajectory"); lg.transform.SetParent(machine, false);
+            traj = lg.AddComponent<LineRenderer>();
+            traj.useWorldSpace = true; traj.widthMultiplier = 0.16f; traj.numCapVertices = 2;
+            traj.textureMode = LineTextureMode.Tile; traj.alignment = LineAlignment.View;
+            traj.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; traj.receiveShadows = false;
+            traj.sharedMaterial = Additive(Art.SoftDot(), new Color(1f, 0.85f, 0.4f, 1f));
+            traj.sharedMaterial.mainTextureScale = new Vector2(3f, 1f);
+            traj.enabled = false;
+
+            var rq = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(rq.GetComponent<Collider>());
+            rq.name = "LandRing"; rq.transform.SetParent(machine, false);
+            rq.transform.rotation = Quaternion.Euler(90, 0, 0);
+            ringMat = Additive(RingTex(), new Color(1f, 0.8f, 0.35f, 1f));
+            var rr = rq.GetComponent<MeshRenderer>(); rr.sharedMaterial = ringMat; rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            landRing = rq.transform; rq.SetActive(false);
+
+            var sq = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(sq.GetComponent<Collider>());
+            sq.name = "PerfectStrip"; sq.transform.SetParent(machine, false);
+            sq.transform.rotation = Quaternion.Euler(90, 0, 0);
+            stripMat = Additive(Art.SoftDot(), new Color(1f, 0.45f, 0.75f, 0.5f));
+            var sr = sq.GetComponent<MeshRenderer>(); sr.sharedMaterial = stripMat; sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            perfectStrip = sq.transform; sq.SetActive(false);
+
+            lampOn = Art.Mat(Art.Hex("#ff7fc0"), 0, 0.4f, 1f); lampOff = Art.Mat(Art.Hex("#3a3340"));
         }
 
         void BuildParticles()
@@ -385,22 +458,55 @@ namespace CoinPusher
             shelf.MovePosition(new Vector3(0, 0, shelfZ));
         }
 
-        /// <summary>Called by a coin on its first contact after being dropped or rained.</summary>
-        public void Landed(Coin c)
+        /// <summary>Called by a coin on its first contact after being thrown or rained.</summary>
+        public void Landed(Coin c, float speed, Vector3 at)
         {
             c.state = 1;
             if (warm) return;
-            if (!c.rain)
+            if (c.thrown)
             {
-                if (Mathf.Cos(ph) > R.PerfectWindow())
+                c.thrown = false;
+                c.rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                c.perfect = InPerfect(at);
+                if (c.perfect)
                 {
-                    c.perfect = true;
-                    AddFloat("딱!", c.transform.position + Vector3.up * 0.6f, Color.white);
+                    AddFloat("딱!", at + Vector3.up * 0.8f, Art.Hex("#ff9de0"));
                     Tone(1320, 0.07f, 0.2f);
                 }
-                else Tone(900 + Rand(-80, 80), 0.03f, 0.07f);
+                else Tone(900 + Rand(-80, 80), 0.05f, 0.1f);
+                Impact(at, speed, c);
             }
             if (c.type == "tnt") c.fuse = Data.TntFuse;
+        }
+
+        bool InPerfect(Vector3 at)
+        {
+            return Mathf.Abs(at.x) < Data.HalfW && at.z >= shelfZ - 0.15f && at.z <= shelfZ + R.PerfectZone();
+        }
+
+        /// <summary>The landing shock: nearby coins are shoved forward, harder the faster the coin came down.</summary>
+        void Impact(Vector3 at, float speed, Coin src)
+        {
+            float k = Mathf.Clamp01(speed / Data.ImpactRef) * (src.perfect ? Data.PerfectImpact : 1f);
+            float rad = Data.ImpactRad * (1f + R.Stat("impactRad"));
+            int hit = 0;
+            foreach (var c in coins)
+            {
+                if (c == null || c == src || c.state != 1) continue;
+                Vector3 d = c.rb.position - at;
+                if (Mathf.Abs(d.y) > 1.2f) continue;
+                d.y = 0;
+                float dist = d.magnitude;
+                if (dist >= rad) continue;
+                float f = (1f - dist / rad) * Data.ImpactForce * k / c.rb.mass;
+                Vector3 dir = dist > 0.01f ? d / dist : Vector3.forward;
+                c.rb.AddForce(new Vector3(dir.x * f * 0.5f, f * 0.3f, dir.z * f * 0.5f + f * 0.6f), ForceMode.VelocityChange);
+                hit++;
+            }
+            shk = Mathf.Max(shk, 3f + 6f * k);
+            Burst(at + Vector3.up * 0.2f, src.perfect ? Art.Hex("#ff9de0") : Art.Hex("#ffd23f"), 8 + Mathf.RoundToInt(14 * k), 6f);
+            if (k > 0.5f) Sfx.Noise(0.12f + 0.15f * k);
+            idle = 0;
         }
 
         // ------------------------------------------------------------------ run flow
@@ -409,7 +515,7 @@ namespace CoinPusher
         {
             charSel = ch;
             R = new Rules(this, Data.Chars[ch], rnd.Next());
-            laneT = Rand(0, 6f); wheelOn = false; wheelQ = 0; won = false;
+            laneX = laneAim = 0; resolving = false; wheelOn = false; wheelQ = 0; won = false;
             pops.Clear(); floats.Clear(); log.Clear();
             if (!piled) { ClearCoins(); ph = 0; FillBoard(); WarmUp(); }
             piled = false;
@@ -436,6 +542,7 @@ namespace CoinPusher
             if (need > 0) Rain(need, "copper");
             for (int i = 0; i < (int)R.Stat("ratSpawn"); i++) Rain(1, "rat");
             phase = Phase.Play; paused = false;
+            resolving = false; Resolve(1); // let the refilled pile settle (and the pusher come to rest) before the first throw
             Sfx.Beep(392, 0.12f); Sfx.Beep(523, 0.16f); Sfx.Beep(659, 0.2f);
         }
 
@@ -456,7 +563,7 @@ namespace CoinPusher
         void DoShake(bool auto)
         {
             if (phase != Phase.Play || paused || R.shakes <= 0) return;
-            R.shakes--; shk = Mathf.Max(shk, 10); idle = 0;
+            R.shakes--; shk = Mathf.Max(shk, 10); idle = 0; Resolve(1);
             foreach (var c in coins)
                 if (c != null && c.state == 1)
                     c.rb.AddForce(new Vector3(Rand(-2.2f, 2.2f), Rand(1.5f, 3f), Rand(2.5f, 5.5f)), ForceMode.VelocityChange);
@@ -465,17 +572,100 @@ namespace CoinPusher
             else Log("판을 흔들었습니다. 남은 횟수 " + R.shakes);
         }
 
-        void Drop()
+        // ------------------------------------------------------------------ throwing
+
+        static Vector3 LaunchPoint { get { return new Vector3(0, Data.LaunchY, Data.LaunchZ); } }
+
+        /// <summary>Launch velocity for an aim. yaw in degrees (+ = world +X), power 0..1 = landing distance.</summary>
+        static Vector3 LaunchVel(float yaw, float pow)
         {
-            if (phase != Phase.Play || paused || cd > 0 || R.hand.Count == 0) return;
+            float D = Mathf.Lerp(Data.AimMinD, Data.AimMaxD, Mathf.Clamp01(pow)), th = Data.LaunchPitch * Mathf.Deg2Rad;
+            float h = Mathf.Max(0.1f, Data.LaunchY - Data.AimPlaneY + D * Mathf.Tan(th));
+            float v = Mathf.Sqrt(Data.Gravity * D * D / (2f * Mathf.Cos(th) * Mathf.Cos(th) * h));
+            float y = yaw * Mathf.Deg2Rad;
+            return new Vector3(Mathf.Cos(th) * Mathf.Sin(y), Mathf.Sin(th), Mathf.Cos(th) * Mathf.Cos(y)) * v;
+        }
+
+        /// <summary>Sets yaw and power so the throw lands on the board point under the cursor (past the glass = a bank shot).</summary>
+        void AimAt(Vector3 screen)
+        {
+            var ray = Cam.ScreenPointToRay(screen);
+            if (ray.direction.y >= -0.01f) return;
+            float k = (Data.AimPlaneY - ray.origin.y) / ray.direction.y;
+            Vector3 t = ray.origin + ray.direction * k, l = LaunchPoint;
+            float dx = t.x - l.x, dz = Mathf.Max(0.3f, t.z - l.z);
+            aimYaw = Mathf.Clamp(Mathf.Atan2(dx, dz) * Mathf.Rad2Deg, -Data.AimYawMax, Data.AimYawMax);
+            float D = Mathf.Sqrt(dx * dx + dz * dz);
+            aimPow = Mathf.Clamp01((D - Data.AimMinD) / (Data.AimMaxD - Data.AimMinD));
+        }
+
+        /// <summary>Steps the throw through the same gravity and casts against the real colliders, bouncing off the side glass.</summary>
+        void Predict()
+        {
+            trajPts.Clear(); aimValid = false; aimPerfect = false;
+            Vector3 p = LaunchPoint, v = LaunchVel(aimYaw, aimPow);
+            trajPts.Add(p);
+            const float dt = 1f / 120f;
+            int bounces = 0;
+            for (int i = 0; i < 600; i++)
+            {
+                Vector3 nv = v + Physics.gravity * dt, step = (v + nv) * 0.5f * dt;
+                v = nv;
+                float len = step.magnitude;
+                RaycastHit hit;
+                if (len > 1e-5f && Physics.SphereCast(p, 0.12f, step / len, out hit, len, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                {
+                    Vector3 hp = p + step / len * hit.distance;
+                    trajPts.Add(hp);
+                    if (Mathf.Abs(hit.normal.y) < 0.5f && bounces < 2)
+                    {
+                        Vector3 n = hit.normal; float vn = Vector3.Dot(v, n);
+                        if (vn < 0) v -= (1f + Data.WallBounce) * vn * n;
+                        p = hp + n * 0.03f; bounces++;
+                        continue;
+                    }
+                    aimHit = hit.point; aimValid = true; aimPerfect = InPerfect(hit.point);
+                    break;
+                }
+                p += step;
+                if (i % 2 == 0) trajPts.Add(p);
+                if (p.y < -3f) break;
+            }
+        }
+
+        bool CanThrow { get { return phase == Phase.Play && !paused && !resolving && R.hand.Count > 0; } }
+
+        void Throw()
+        {
+            if (!CanThrow) return;
             var h = R.hand[0]; R.hand.RemoveAt(0);
-            float r = Data.Coins[h.type].r;
-            var at = new Vector3(Mathf.Clamp(aimX, -Data.HalfW + r + 0.05f, Data.HalfW - r - 0.05f), Data.DropY, Data.DropZ);
-            // Holding the button over one spot builds a stack up to the drop height: start above it, never inside it.
-            for (int i = 0; i < 12 && Physics.CheckSphere(at, r * 0.9f); i++) at.y += 0.3f;
-            Spawn(h.type, at, false, h.bag);
-            cd = Mathf.Max(cd, -Time.deltaTime) + Data.DropCd; sinceDrop = 0;
-            Sfx.Beep(520, 0.04f, 0.06f);
+            var c = Spawn(h.type, LaunchPoint, false, h.bag);
+            c.thrown = true;
+            c.transform.rotation = Quaternion.Euler(Rand(-4, 4), Rand(0, 360), Rand(-4, 4));
+            c.rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            c.rb.linearVelocity = LaunchVel(aimYaw, aimPow);
+            c.rb.angularVelocity = new Vector3(0, 14f, 0);
+            sinceDrop = 0;
+            Resolve(Data.ThrowStrokes);
+            Sfx.Beep(440, 0.05f, 0.1f); Sfx.Beep(660, 0.06f, 0.08f);
+        }
+
+        /// <summary>Runs the pusher for this many more full strokes; play returns to aiming once the board settles.</summary>
+        void Resolve(int strokes)
+        {
+            const float tau = Mathf.PI * 2f;
+            float rest = Mathf.Ceil(ph / tau - 0.001f) * tau;
+            float end = rest + strokes * tau;
+            phEnd = resolving ? Mathf.Max(phEnd, end) : end;
+            resolving = true; resolveT = 0; idle = 0;
+        }
+
+        void EndResolve()
+        {
+            resolving = false;
+            if (R.combo > 0 || R.pot > 0) R.CashPot();
+            if (R.hand.Count > 0) return;
+            if (R.score < R.Target() && R.shakes > 0) DoShake(true); else EndRound();
         }
 
         void Explode(Vector3 pos, Coin src)
@@ -552,10 +742,10 @@ namespace CoinPusher
             if (phase != Phase.Play) return;
             float dt = Time.fixedDeltaTime;
             roundTime += dt;
-            MoveShelf(dt);
-            laneT += Data.LaneSpeed * dt;
-            float lw = R.LaneWidth();
-            laneX = (Data.HalfW - lw / 2f) * Mathf.Sin(laneT);
+            if ((R.fever > 0 || pending.Count > 0) && resolving && phEnd - ph < 0.5f) phEnd += Mathf.PI * 2f; // keep pushing while it rains
+            if (ph < phEnd) MoveShelf(Mathf.Min(dt, (phEnd - ph) / Data.ShelfRate));
+            float lim = Data.HalfW - R.LaneWidth() / 2f;
+            laneX = Mathf.MoveTowards(laneX, Mathf.Clamp(laneAim, -lim, lim), Data.LaneMove * dt);
             idle += dt; sinceDrop += dt;
             R.Tick(dt);
             if (R.fever > 0)
@@ -586,7 +776,7 @@ namespace CoinPusher
                 Vector3 p = c.rb.position;
                 c.age += dt;
                 if (c.state <= 1 && p.y < -0.45f) { Fell(c, p); continue; }
-                if (c.state == 0) { airborne++; if (c.age > 3f) Landed(c); continue; }
+                if (c.state == 0) { airborne++; if (c.age > 3f) Landed(c, 0f, p); continue; }
                 if (c.state == 3) { if (p.y < -1.6f || c.age > 60f) Kill(c); continue; }
                 if (c.state == 2) { if (p.y < -9f) Kill(c); continue; }
                 if (c.blastT > 0) c.blastT -= dt;
@@ -600,9 +790,11 @@ namespace CoinPusher
             if (touchT <= 0) { touchT = Data.TouchEvery; TouchPass(); }
 
             bool wheelBusy = wheelQ > 0 || (wheelOn && !wheelApplied);
-            if (R.hand.Count == 0 && airborne == 0 && pending.Count == 0 && idle > 2.6f && sinceDrop > 2.6f && !wheelBusy && R.combo == 0 && R.fever <= 0)
+            if (resolving)
             {
-                if (R.score < R.Target() && R.shakes > 0) DoShake(true); else EndRound();
+                resolveT += dt;
+                bool quiet = airborne == 0 && pending.Count == 0 && R.fever <= 0 && !wheelBusy;
+                if (quiet && ph >= phEnd - 1e-4f && (idle > Data.SettleIdle || resolveT > Data.SettleMax)) EndResolve();
             }
         }
 
@@ -774,34 +966,62 @@ namespace CoinPusher
 
         void PlayInput()
         {
-            bool hold = false;
-            if (Auto)
+            float udt = Time.unscaledDeltaTime;
+            if (Auto) { AutoPlay(); return; }
+            float vx = Input.mousePosition.x / Mathf.Max(0.01f, Screen.height / Hud.H);
+            bool overHud = vx < HudColumn || vx > Hud.W - HudColumn;
+            // The camera looks down -Z, so world +X is the left of the screen: A / left arrow raise X.
+            float ax = (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) ? 1f : 0f) - (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) ? 1f : 0f);
+            float ay = (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow) ? 1f : 0f) - (Input.GetKey(KeyCode.DownArrow) ? 1f : 0f);
+            if (ax != 0 || ay != 0) mouseAim = false;
+            if (Mathf.Abs(Input.GetAxisRaw("Mouse X")) + Mathf.Abs(Input.GetAxisRaw("Mouse Y")) > 0.01f) mouseAim = true;
+            if (CanThrow)
             {
-                aimX = Mathf.Sin(Time.time * 0.9f) * 5f; hold = true;
-                if (R.prizes.Count > 0 && rnd.NextDouble() < 0.01) R.UsePrize(0);
+                if (ax != 0) aimYaw = Mathf.Clamp(aimYaw + ax * 30f * udt, -Data.AimYawMax, Data.AimYawMax);
+                if (ay != 0) aimPow = Mathf.Clamp01(aimPow + ay * 0.5f * udt);
+                if (mouseAim && !overHud) AimAt(Input.mousePosition);
+                if ((Input.GetMouseButtonDown(0) && !overHud) || Input.GetKeyDown(KeyCode.Space)) Throw();
             }
-            else
+            else if (resolving)
             {
-                // The camera looks down -Z, so world +X is the left of the screen: D / right arrow must lower X.
-                float ax = (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) ? 1f : 0f) - (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) ? 1f : 0f);
-                if (ax != 0) { mouseAim = false; aimX = Mathf.Clamp(aimX + ax * 9f * Time.unscaledDeltaTime, -5.5f, 5.5f); }
-                if (Mathf.Abs(Input.GetAxisRaw("Mouse X")) > 0.01f) mouseAim = true;
-                float vx = Input.mousePosition.x / Mathf.Max(0.01f, Screen.height / Hud.H);
-                bool overHud = vx < HudColumn || vx > Hud.W - HudColumn;
+                // while coins pour, the mouse (or A/D) carries the gold catch lane along the front edge
+                if (ax != 0) laneAim = Mathf.Clamp(laneAim + ax * 12f * udt, -Data.HalfW, Data.HalfW);
                 if (mouseAim)
                 {
                     var ray = Cam.ScreenPointToRay(Input.mousePosition);
-                    float k = (Data.ShelfTop - ray.origin.y) / ray.direction.y;
-                    if (k > 0 && !overHud) aimX = Mathf.Clamp((ray.origin + ray.direction * k).x, -5.5f, 5.5f);
+                    if (Mathf.Abs(ray.direction.z) > 0.01f)
+                    {
+                        float k = (Data.EdgeZ - ray.origin.z) / ray.direction.z;
+                        if (k > 0) laneAim = Mathf.Clamp((ray.origin + ray.direction * k).x, -Data.HalfW, Data.HalfW);
+                    }
                 }
-                hold = Input.GetKey(KeyCode.Space) || (Input.GetMouseButton(0) && !overHud);
-                if (Input.GetKeyDown(KeyCode.S)) DoShake(false);
-                for (int i = 0; i < 3; i++) if (Input.GetKeyDown(KeyCode.Alpha1 + i)) UsePrize(i);
             }
-            if (hold) Drop();
+            if (Input.GetKeyDown(KeyCode.S)) DoShake(false);
+            for (int i = 0; i < 3; i++) if (Input.GetKeyDown(KeyCode.Alpha1 + i)) UsePrize(i);
         }
 
-        void UsePrize(int i) { if (phase == Phase.Play && !paused && R.UsePrize(i)) { idle = 0; Sfx.Beep(784, 0.1f); } }
+        /// <summary>Test bot: throws at a random spot on the pile and keeps the lane under the coins nearest the edge.</summary>
+        void AutoPlay()
+        {
+            if (CanThrow)
+            {
+                botT += Time.deltaTime;
+                if (botT < 0.5f) return;
+                botT = 0;
+                if (R.prizes.Count > 0 && rnd.NextDouble() < 0.25) { UsePrize(0); return; }
+                aimYaw = Rand(-30f, 30f); aimPow = Rand(0.35f, 1f);
+                Predict(); Throw();
+            }
+            else if (resolving)
+            {
+                float sx = 0; int n = 0;
+                foreach (var c in coins)
+                    if (c != null && c.state == 1 && c.rb.position.z > Data.EdgeZ - 1.2f) { sx += c.rb.position.x; n++; }
+                if (n > 0) laneAim = sx / n;
+            }
+        }
+
+        void UsePrize(int i) { if (phase == Phase.Play && !paused && R.UsePrize(i)) { idle = 0; Resolve(1); Sfx.Beep(784, 0.1f); } }
 
         void WheelTick(float udt)
         {
@@ -828,8 +1048,7 @@ namespace CoinPusher
                 float lw = R.LaneWidth();
                 laneStrip.localPosition = new Vector3(laneX, 0.03f, Data.EdgeZ - 0.3f);
                 laneStrip.localScale = new Vector3(lw, 0.05f, 0.6f);
-                bool inWin = Mathf.Cos(ph) > R.PerfectWindow();
-                perfectLamp.GetComponent<Renderer>().sharedMaterial = inWin ? Art.Mat(Color.white, 0, 0.4f, 1f) : Art.Mat(Art.Hex("#3a3340"));
+                perfectLamp.GetComponent<Renderer>().sharedMaterial = CanThrow && aimPerfect ? lampOn : lampOff;
                 while (towerCoins.Count < R.tower)
                 {
                     int i = towerCoins.Count;
@@ -844,17 +1063,31 @@ namespace CoinPusher
                 }
                 while (towerCoins.Count > R.tower) { Destroy(towerCoins[towerCoins.Count - 1]); towerCoins.RemoveAt(towerCoins.Count - 1); }
             }
-            bool aim = play && R.hand.Count > 0;
-            aimGhost.gameObject.SetActive(aim); aimBeam.gameObject.SetActive(aim);
+            bool aim = play && CanThrow;
+            aimGhost.gameObject.SetActive(aim); aimBeam.gameObject.SetActive(false);
+            traj.enabled = aim; landRing.gameObject.SetActive(aim && aimValid); perfectStrip.gameObject.SetActive(aim);
             if (aim)
             {
+                Predict();
                 string t = R.hand[0].type; string[] s;
                 aimMf.sharedMesh = Art.CoinMesh(t, out s); aimMr.sharedMaterials = Art.CoinMatsFor(t);
-                aimGhost.position = new Vector3(aimX, Data.DropY, Data.DropZ);
+                aimGhost.position = LaunchPoint;
                 aimGhost.rotation = Quaternion.Euler(0, Time.unscaledTime * 120f, 0);
-                float top = Data.DropY - 0.2f, bot = Data.ShelfTop + 0.05f;
-                aimBeam.position = new Vector3(aimX, (top + bot) / 2f, Data.DropZ);
-                aimBeam.localScale = new Vector3(0.05f, top - bot, 0.05f);
+                traj.positionCount = trajPts.Count;
+                for (int i = 0; i < trajPts.Count; i++) traj.SetPosition(i, trajPts[i]);
+                var tm = traj.sharedMaterial; tm.mainTextureOffset = new Vector2(-Time.unscaledTime * 1.5f, 0);
+                Color col = aimPerfect ? Art.Hex("#ff9de0") : new Color(1f, 0.8f, 0.35f, 1f);
+                if (tm.HasProperty("_TintColor")) tm.SetColor("_TintColor", col * 0.6f);
+                if (aimValid)
+                {
+                    float d = Data.ImpactRad * (1f + R.Stat("impactRad")) * 2f;
+                    landRing.position = aimHit + Vector3.up * 0.06f; landRing.localScale = new Vector3(d, d, 1f);
+                    if (ringMat.HasProperty("_TintColor")) ringMat.SetColor("_TintColor", col * 0.55f);
+                }
+                float z = R.PerfectZone();
+                perfectStrip.position = new Vector3(0, 0.05f, shelfZ + z / 2f);
+                perfectStrip.localScale = new Vector3(Data.HalfW * 2f - 0.2f, z, 1f);
+                if (stripMat.HasProperty("_TintColor")) stripMat.SetColor("_TintColor", new Color(1f, 0.45f, 0.75f, aimPerfect ? 0.7f : 0.3f));
             }
         }
 

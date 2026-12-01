@@ -565,6 +565,7 @@ namespace CoinPusher
         void StartRound()
         {
             idle = 0; sinceDrop = 0; cd = 0; roundTime = 0; wheelOn = false; wheelQ = 0; slowT = 0;
+            ResetMini();
             R.StartRound();
             int need = Data.BoardFill - BoardCount();
             if (need > 0) Rain(need, "copper");
@@ -825,7 +826,7 @@ namespace CoinPusher
             if (resolving)
             {
                 resolveT += dt;
-                bool quiet = airborne == 0 && pending.Count == 0 && R.fever <= 0 && !wheelBusy;
+                bool quiet = airborne == 0 && pending.Count == 0 && R.fever <= 0 && !wheelBusy && !MgActive && stock == 0;
                 if (quiet && ph >= phEnd - 1e-4f && (idle > Data.SettleIdle || resolveT > Data.SettleMax)) EndResolve();
             }
         }
@@ -866,6 +867,7 @@ namespace CoinPusher
             if (front)
             {
                 info.inLane = Mathf.Abs(p.x - laneX) <= R.LaneWidth() / 2f;
+                if (info.inLane) PocketHit();
                 c.state = 2; idle = 0;
                 tray.Add(c);
                 while (tray.Count > Data.TrayCap) { Kill(tray[0]); tray.RemoveAt(0); }
@@ -966,12 +968,13 @@ namespace CoinPusher
                 if (Input.GetKeyDown(KeyCode.L)) labels = !labels;
                 if (!paused)
                 {
+                    MiniUpdate(udt);
                     PlayInput();
                     if (cd > 0) cd -= Time.deltaTime;
                     WheelTick(Mathf.Min(udt, Time.maximumDeltaTime) * speed);
                 }
                 if (slowT > 0) slowT -= udt;
-                Time.timeScale = paused ? 0f : speed * (slowT > 0 ? 0.4f : 1f);
+                Time.timeScale = paused ? 0f : speed * (slowT > 0 ? 0.4f : 1f) * (MgActive ? Data.MgSlow : 1f);
             }
             else
             {
@@ -999,6 +1002,7 @@ namespace CoinPusher
         void PlayInput()
         {
             float udt = Time.unscaledDeltaTime;
+            if (MgActive) return; // the click belongs to the mini-game
             if (Auto) { AutoPlay(); return; }
             float vx = Input.mousePosition.x / Mathf.Max(0.01f, Screen.height / Hud.H);
             bool overHud = vx < HudColumn || vx > Hud.W - HudColumn;

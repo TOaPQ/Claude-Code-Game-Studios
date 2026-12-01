@@ -43,6 +43,7 @@ namespace CoinPusher
             if (phase == Phase.Shop) DrawShop();
             else if (phase == Phase.End) DrawEnd();
             else if (paused) DrawPause();
+            if (phase == Phase.Play && !paused) DrawMini();
             if (flashA > 0) Hud.Rect(0, 0, Hud.W, Hud.H, new Color(1, 1, 1, Mathf.Min(0.6f, flashA)));
         }
 
@@ -213,7 +214,7 @@ namespace CoinPusher
 
             // ---- over the board: only things that are happening right now
             DrawTurnBar();
-            Hud.WorldLabel(Cam, new Vector3(laneX, 0.1f, Data.EdgeZ + 0.55f), "×" + Data.LaneX.ToString("0"), 17, Hud.Gold);
+            Hud.WorldLabel(Cam, new Vector3(laneX, 0.1f, Data.EdgeZ + 0.55f), "입상 ×" + Data.LaneX.ToString("0"), 17, Hud.Gold);
             if (labels)
             {
                 int shown = 0;
@@ -269,7 +270,8 @@ namespace CoinPusher
             {
                 Hud.Box(bx, by, bw, 58, Hud.Panel);
                 Hud.Text("쏟아지는 중", bx + 16, by + 8, 120, 20, 12, Hud.Dim, TextAnchor.MiddleLeft, true);
-                Hud.Text("마우스로 황금 레인을 옮겨 떨어지는 동전을 받으세요  ×" + Data.LaneX.ToString("0"), bx + 16, by + 26, bw - 32, 26, 16, Hud.Gold, TextAnchor.MiddleLeft, true);
+                DrawStock(bx + bw - 236, by + 8);
+                Hud.Text("마우스로 황금 입상구를 옮기세요  ×" + Data.LaneX.ToString("0") + " · " + Data.CheckerNeed + "닢마다 미니게임", bx + 16, by + 26, bw - 32, 26, 16, Hud.Gold, TextAnchor.MiddleLeft, true);
             }
         }
 

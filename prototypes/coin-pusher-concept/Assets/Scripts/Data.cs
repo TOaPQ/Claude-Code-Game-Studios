@@ -92,6 +92,15 @@ namespace CoinPusher
         /// <summary>How fast the gold catch lane follows the player while coins pour (units per second).</summary>
         public const float LaneMove = 16f;
 
+        // ----- pachinko-style draws while coins pour (GameMini.cs) -----
+        /// <summary>Coins into the gold pocket per draw, and how many draws can wait (보류 lamps).</summary>
+        public const int CheckerNeed = 5, StockMax = 4;
+        /// <summary>The machine runs at this time scale while a mini-game is open.</summary>
+        public const float MgSlow = 0.2f, MgTimeout = 7f, MgResultHold = 1.3f;
+        /// <summary>Slot reel speed in symbols per second. Flipper: seconds for the first ball to fall, hit window (fraction of the field).</summary>
+        public const float ReelSpeed = 9f, FlipFall = 1.1f, FlipWindow = 0.18f, LampSpeed = 11f;
+        public const int LampCoast = 3, JpGold = 12, JpCopper = 40;
+
         // ----- combo, lane, timing, fever -----
         public const float ComboStep = 0.05f, ComboTime = 1.7f, ComboTimeMin = 0.7f, ComboTimeDecay = 0.008f, ComboTimeFever = 1.9f;
         public const float LaneX = 3f, LaneWidth = 2.1f;
@@ -130,7 +139,7 @@ namespace CoinPusher
         public static readonly string[] Tips =
         {
             "마우스로 겨누고 클릭해서 던집니다. 라운드마다 10번뿐이니 떨어질 곳을 잘 고르세요.",
-            "동전이 쏟아지는 동안 마우스로 황금 레인을 옮기세요. 레인으로 떨어진 동전은 3배입니다.",
+            "동전이 쏟아지는 동안 황금 입상구를 옮기세요. 3배에, 5닢마다 미니게임 추첨 1번.",
             "15콤보에 룰렛, 25콤보에 탑이 무너집니다.",
             "밀대 바로 앞 딱! 자리에 맞히면 충격이 2배, 그 동전도 2배입니다.",
             "목표를 넘긴 만큼 영구 배율이 쌓입니다. 끝까지 미세요.",

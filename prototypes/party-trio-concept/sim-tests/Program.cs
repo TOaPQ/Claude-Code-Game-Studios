@@ -125,6 +125,17 @@ static class Program
         d.YawIn = Math.Clamp((90f - d.Heading) * 0.04f, -1, 1);
     }
 
+    /// <summary>A person on a keyboard: keys are only on or off, and they react a quarter second late.</summary>
+    static void KeyPilot(ChainSim sim, float y, float vx, float z, System.Collections.Generic.Queue<float[]> late)
+    {
+        Pilot(sim, y, vx, z);
+        var d = sim.Drones[0];
+        Func<float, float> key = a => a > 0.35f ? 1 : a < -0.35f ? -1 : 0;
+        late.Enqueue(new[] { key(d.Throttle), key(d.YawIn), key(d.PitchIn), key(d.RollIn) });
+        var k = late.Count > 30 ? late.Dequeue() : new float[4];
+        d.Throttle = k[0]; d.YawIn = k[1]; d.PitchIn = k[2]; d.RollIn = k[3];
+    }
+
     static void StickFlight()
     {
         Func<ChainSim> lifted = () =>
@@ -137,8 +148,14 @@ static class Program
         var fly = lifted();
         Check(!fly.Dropped && fly.TrayC.Y > 3f, "stick: throttle lifts the tray with the cargo on (height " + fly.TrayC.Y.ToString("0.0") + "m)");
         float z0 = fly.Drones[0].P.Z;
-        for (int i = 0; i < 120 * 25 && !fly.Finished && fly.Cargo.P.X < 55; i++) { Pilot(fly, fly.Cargo.P.X > 14 && fly.Cargo.P.X < 44 ? 15f : 9f, 3.5f, z0); fly.Step(); }
+        for (int i = 0; i < 120 * 40 && !fly.Finished && fly.Cargo.P.X < 55; i++) { Pilot(fly, fly.Cargo.P.X > 14 && fly.Cargo.P.X < 44 ? 15f : 9f, 3.5f, z0); fly.Step(); }
         Check(!fly.Dropped && fly.Cargo.P.X >= 55, "stick: a careful pilot flies the cargo over the first building (" + fly.Cargo.P.X.ToString("0") + "m in " + fly.T.ToString("0.0") + "s, worst slide " + Math.Abs(fly.CargoS).ToString("0.00") + "m)");
+        // the same pilot on keys that are only on or off, reacting a quarter second late, still gets there
+        var keys = new ChainSim(new ChainConfig(), 3) { DroneControls = true };
+        var lateQ = new System.Collections.Generic.Queue<float[]>();
+        float kz = keys.Drones[0].P.Z;
+        for (int i = 0; i < 120 * 40 && !keys.Finished && keys.Cargo.P.X < 55; i++) { KeyPilot(keys, keys.T < 5 ? 8f : keys.Cargo.P.X > 14 && keys.Cargo.P.X < 44 ? 15f : 9f, keys.T < 5 ? 0f : 3f, kz, lateQ); keys.Step(); }
+        Check(!keys.Dropped && keys.Cargo.P.X >= 55, "stick: on/off keys with a 0.25s late reaction still carry the cargo 55m (" + keys.Cargo.P.X.ToString("0") + "m in " + keys.T.ToString("0.0") + "s, dropped " + keys.Dropped + ")");
         // pitch leans the drone and it keeps sliding after the stick is let go
         var coast = lifted();
         var c0 = coast.Drones[0];
@@ -148,6 +165,12 @@ static class Program
         float xr = c0.P.X;
         for (int i = 0; i < 120; i++) coast.Step();
         Check(leaned > 20f && c0.P.X - xr > 1.2f, "stick: holding pitch leans the drone (" + leaned.ToString("0") + " deg) and it slides on after release (" + (c0.P.X - xr).ToString("0.0") + "m in 1s)");
+        // one clumsy push: forward held for 0.8 s, then hands off. It should wobble, not lose the cargo
+        var push = lifted();
+        var p0 = push.Drones[0];
+        float worstTilt = 0;
+        for (int i = 0; i < 600 && !push.Finished; i++) { p0.PitchIn = i < 96 ? 1 : 0; p0.Throttle = 0; push.Step(); worstTilt = Math.Max(worstTilt, push.Tilt); }
+        Check(!push.Dropped, "stick: holding forward 0.8 s then letting go keeps the cargo on (worst tray tilt " + worstTilt.ToString("0") + " deg, moved " + push.Cargo.P.X.ToString("0.0") + "m)");
         // leaning without throttle costs lift
         var sinkS = lifted();
         var s0 = sinkS.Drones[0];

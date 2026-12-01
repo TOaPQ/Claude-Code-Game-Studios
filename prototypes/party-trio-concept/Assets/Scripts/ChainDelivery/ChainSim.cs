@@ -66,17 +66,17 @@ namespace PartyTrio.ChainDelivery
         /// <summary>Most the drone tilts when pitch or roll is held, in degrees, and how long it takes to lean over (s).</summary>
         public float MaxTilt = 28f, TiltTime = 0.22f;
         /// <summary>Sideways push at full tilt (m/s2). The drone moves because it leans, so it starts and stops late.</summary>
-        public float TiltAcc = 22f;
+        public float TiltAcc = 12f;
         /// <summary>Fastest turn (deg/s) and how fast the turn builds up and dies away (deg/s2).</summary>
         public float YawRate = 110f, YawAcc = 420f;
         /// <summary>Climb or dive push at full throttle (m/s2).</summary>
-        public float ClimbAcc = 18f;
+        public float ClimbAcc = 6f;
         /// <summary>Lift lost when leaning: a tilted drone sinks unless throttle makes up for it (m/s2 per unit of lost lift).</summary>
         public float TiltSink = 60f;
         /// <summary>Air drag per step for a stick-flown drone, sideways and up/down. Near 1 means it coasts a long way.</summary>
-        public float StickDampH = 0.994f, StickDampV = 0.988f;
+        public float StickDampH = 0.986f, StickDampV = 0.985f;
         /// <summary>Gusty air that nudges a stick-flown drone off its line (m/s2).</summary>
-        public float Turb = 1.5f;
+        public float Turb = 0.8f;
     }
 
     /// <summary>A drone, a tray corner or the cargo: a point mass moved by position Verlet.</summary>

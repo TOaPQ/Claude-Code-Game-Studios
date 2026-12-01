@@ -51,7 +51,7 @@ namespace CoinPusher
     {
         // ----- run structure -----
         public const int Rounds = 8;
-        public static readonly double[] Targets = { 30000, 95000, 230000, 440000, 750000, 1200000, 1800000, 2750000 };
+        public static readonly double[] Targets = { 300, 700, 1200, 3000, 9000, 20000, 40000, 80000 };
         public const double EndlessX = 3;
         public const int StartCash = 4, ClearCash = 4, OverCashMax = 4;
         public const float OverCashStep = 0.5f;
@@ -72,15 +72,23 @@ namespace CoinPusher
         /// <summary>Launcher just in front of the coin chute, and the fixed launch pitch in degrees.</summary>
         public const float LaunchY = 3.3f, LaunchZ = 1.3f, LaunchPitch = 32f;
         /// <summary>Power 0..1 maps to a landing distance (on the plane AimPlaneY) between these.</summary>
-        public const float AimMinD = 1.2f, AimMaxD = 10.6f, AimPlaneY = 0.5f, AimYawMax = 42f;
+        public const float AimMinD = 1.2f, AimMaxD = 10.0f, AimPlaneY = 0.5f, AimYawMax = 42f;
+        /// <summary>Share of its sideways speed a thrown coin keeps when it lands (it thuds down instead of skidding off the edge).</summary>
+        public const float LandKeep = 0.06f;
+        /// <summary>Longest the pusher waits for a thrown coin to land before it starts anyway (seconds).</summary>
+        public const float HoldMax = 2f;
+        /// <summary>Strength of a shake. It used to tip a few hundred coins, far more than a whole round of throws.</summary>
+        public const float ShakeForce = 1.1f;
         /// <summary>Landing shock: coins within ImpactRad are shoved forward, scaled by landing speed / ImpactRef.</summary>
-        public const float ImpactRad = 2.3f, ImpactForce = 7f, ImpactRef = 18f, PerfectImpact = 2f;
+        public const float ImpactRad = 2.6f, ImpactForce = 10f, ImpactRef = 18f, PerfectImpact = 2f, PerfectRad = 1.8f;
+        /// <summary>Radius of the probe the aim preview sweeps along the path. Close to a coin, so the preview clips what the coin would clip.</summary>
+        public const float AimProbe = 0.42f;
         /// <summary>"딱!" spot: a strip this deep right in front of the resting pusher.</summary>
         public const float PerfectZone = 1.1f;
         /// <summary>Side glass bounce used by the trajectory preview (the physics decides the real one).</summary>
         public const float WallBounce = 0.35f;
         /// <summary>A throw is over when the pusher has stopped and nothing has fallen for SettleIdle seconds (SettleMax at most).</summary>
-        public const float SettleIdle = 1.2f, SettleMax = 14f;
+        public const float SettleIdle = 1.0f, SettleMax = 14f;
         /// <summary>How fast the gold catch lane follows the player while coins pour (units per second).</summary>
         public const float LaneMove = 16f;
 

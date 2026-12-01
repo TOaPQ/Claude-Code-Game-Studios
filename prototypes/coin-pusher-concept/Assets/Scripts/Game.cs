@@ -72,7 +72,8 @@ namespace CoinPusher
         LineRenderer traj; Transform landRing, perfectStrip;
         Material lampOn, lampOff, ringMat, stripMat;
         readonly List<Vector3> trajPts = new List<Vector3>();
-        bool resolving, aimValid, aimPerfect;
+        bool resolving, aimValid, aimPerfect, holdShelf;
+        float holdT;
         float phEnd, resolveT, aimYaw, aimPow = 0.6f, laneAim, botT;
         Vector3 aimHit;
         readonly List<GameObject> towerCoins = new List<GameObject>();
@@ -247,11 +248,34 @@ namespace CoinPusher
 
         static Material Additive(Texture2D tex, Color c)
         {
-            var sh = Shader.Find("Legacy Shaders/Particles/Additive");
+            // Aim marks are alpha-blended and drawn over everything: added light vanished against the bright
+            // coins, and a ring lying on the pile was half buried by the coins next to it.
+            var sh = Shader.Find("UI/Default");
             if (sh == null) sh = Shader.Find("Sprites/Default");
             var m = new Material(sh) { mainTexture = tex };
-            if (m.HasProperty("_TintColor")) m.SetColor("_TintColor", c); else m.color = c;
+            if (m.HasProperty("unity_GUIZTestMode")) m.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+            m.renderQueue = 3100;
+            Tint(m, c);
             return m;
+        }
+
+        static void Tint(Material m, Color c) { if (m.HasProperty("_TintColor")) m.SetColor("_TintColor", c); else m.color = c; }
+
+        /// <summary>One dash of the aim line: a solid rounded bar covering 55% of the tile, so the path reads as a dashed line.</summary>
+        static Texture2D DashTex()
+        {
+            const int w = 64, h = 16;
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat };
+            var px = new Color[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    float u = (x + 0.5f) / w, v = Mathf.Abs((y + 0.5f) / h * 2f - 1f);
+                    float a = Mathf.Clamp01((0.55f - u) * 12f) * Mathf.Clamp01(u * 12f) * Mathf.Clamp01((0.8f - v) * 4f);
+                    px[y * w + x] = new Color(1, 1, 1, a);
+                }
+            t.SetPixels(px); t.Apply(true);
+            return t;
         }
 
         static Texture2D RingTex()
@@ -263,7 +287,7 @@ namespace CoinPusher
                 for (int x = 0; x < n; x++)
                 {
                     float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f, r = Mathf.Sqrt(dx * dx + dy * dy);
-                    float a = r > 1f ? 0f : Mathf.Clamp01(1f - Mathf.Abs(r - 0.93f) / 0.06f) + 0.14f * (1f - r);
+                    float a = r > 1f ? 0f : Mathf.Clamp01(1f - Mathf.Abs(r - 0.92f) / 0.075f) + 0.12f;
                     px[y * n + x] = new Color(1, 1, 1, a);
                 }
             t.SetPixels(px); t.Apply(true);
@@ -275,11 +299,11 @@ namespace CoinPusher
         {
             var lg = new GameObject("Trajectory"); lg.transform.SetParent(machine, false);
             traj = lg.AddComponent<LineRenderer>();
-            traj.useWorldSpace = true; traj.widthMultiplier = 0.16f; traj.numCapVertices = 2;
+            traj.useWorldSpace = true; traj.widthMultiplier = 0.2f; traj.numCapVertices = 2;
             traj.textureMode = LineTextureMode.Tile; traj.alignment = LineAlignment.View;
             traj.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; traj.receiveShadows = false;
-            traj.sharedMaterial = Additive(Art.SoftDot(), new Color(1f, 0.85f, 0.4f, 1f));
-            traj.sharedMaterial.mainTextureScale = new Vector2(3f, 1f);
+            traj.sharedMaterial = Additive(DashTex(), new Color(1f, 0.85f, 0.4f, 1f));
+            traj.sharedMaterial.mainTextureScale = new Vector2(1.5f, 1f);
             traj.enabled = false;
 
             var rq = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -294,7 +318,7 @@ namespace CoinPusher
             Destroy(sq.GetComponent<Collider>());
             sq.name = "PerfectStrip"; sq.transform.SetParent(machine, false);
             sq.transform.rotation = Quaternion.Euler(90, 0, 0);
-            stripMat = Additive(Art.SoftDot(), new Color(1f, 0.45f, 0.75f, 0.5f));
+            stripMat = Additive(Texture2D.whiteTexture, new Color(1f, 0.45f, 0.75f, 0.5f));
             var sr = sq.GetComponent<MeshRenderer>(); sr.sharedMaterial = stripMat; sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             perfectStrip = sq.transform; sq.SetActive(false);
 
@@ -465,8 +489,12 @@ namespace CoinPusher
             if (warm) return;
             if (c.thrown)
             {
-                c.thrown = false;
+                c.thrown = false; holdShelf = false;
                 c.rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                // A thrown coin lands with a thud: without this it keeps most of its forward speed and skids
+                // across the pile, and a far throw runs straight off the front edge into the tray.
+                Vector3 lv = c.rb.linearVelocity; lv.x *= Data.LandKeep; lv.z *= Data.LandKeep; c.rb.linearVelocity = lv;
+                c.rb.angularVelocity *= Data.LandKeep;
                 c.perfect = InPerfect(at);
                 if (c.perfect)
                 {
@@ -488,7 +516,7 @@ namespace CoinPusher
         void Impact(Vector3 at, float speed, Coin src)
         {
             float k = Mathf.Clamp01(speed / Data.ImpactRef) * (src.perfect ? Data.PerfectImpact : 1f);
-            float rad = Data.ImpactRad * (1f + R.Stat("impactRad"));
+            float rad = Data.ImpactRad * (1f + R.Stat("impactRad")) * (src.perfect ? Data.PerfectRad : 1f);
             int hit = 0;
             foreach (var c in coins)
             {
@@ -566,7 +594,7 @@ namespace CoinPusher
             R.shakes--; shk = Mathf.Max(shk, 10); idle = 0; Resolve(1);
             foreach (var c in coins)
                 if (c != null && c.state == 1)
-                    c.rb.AddForce(new Vector3(Rand(-2.2f, 2.2f), Rand(1.5f, 3f), Rand(2.5f, 5.5f)), ForceMode.VelocityChange);
+                    c.rb.AddForce(new Vector3(Rand(-1f, 1f) * Data.ShakeForce, Rand(0.5f, 1f) * Data.ShakeForce, Rand(0.9f, 1.9f) * Data.ShakeForce), ForceMode.VelocityChange);
             Sfx.Noise(0.3f);
             if (auto) Pop("마지막 흔들기!", "아직 끝나지 않았다", 36, "#ff9d4b", 1.1f);
             else Log("판을 흔들었습니다. 남은 횟수 " + R.shakes);
@@ -613,7 +641,7 @@ namespace CoinPusher
                 v = nv;
                 float len = step.magnitude;
                 RaycastHit hit;
-                if (len > 1e-5f && Physics.SphereCast(p, 0.12f, step / len, out hit, len, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (len > 1e-5f && Physics.SphereCast(p, Data.AimProbe, step / len, out hit, len, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 {
                     Vector3 hp = p + step / len * hit.distance;
                     trajPts.Add(hp);
@@ -645,6 +673,7 @@ namespace CoinPusher
             c.rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             c.rb.linearVelocity = LaunchVel(aimYaw, aimPow);
             c.rb.angularVelocity = new Vector3(0, 14f, 0);
+            holdShelf = true; holdT = 0;
             sinceDrop = 0;
             Resolve(Data.ThrowStrokes);
             Sfx.Beep(440, 0.05f, 0.1f); Sfx.Beep(660, 0.06f, 0.08f);
@@ -743,7 +772,10 @@ namespace CoinPusher
             float dt = Time.fixedDeltaTime;
             roundTime += dt;
             if ((R.fever > 0 || pending.Count > 0) && resolving && phEnd - ph < 0.5f) phEnd += Mathf.PI * 2f; // keep pushing while it rains
-            if (ph < phEnd) MoveShelf(Mathf.Min(dt, (phEnd - ph) / Data.ShelfRate));
+            // The pusher waits for the thrown coin to land: if it set off at once, the spot the preview
+            // showed in front of it would already be under the shelf when the coin arrived.
+            if (holdShelf && (holdT += dt) > Data.HoldMax) holdShelf = false;
+            if (ph < phEnd && !holdShelf) MoveShelf(Mathf.Min(dt, (phEnd - ph) / Data.ShelfRate));
             float lim = Data.HalfW - R.LaneWidth() / 2f;
             laneX = Mathf.MoveTowards(laneX, Mathf.Clamp(laneAim, -lim, lim), Data.LaneMove * dt);
             idle += dt; sinceDrop += dt;
@@ -1077,17 +1109,17 @@ namespace CoinPusher
                 for (int i = 0; i < trajPts.Count; i++) traj.SetPosition(i, trajPts[i]);
                 var tm = traj.sharedMaterial; tm.mainTextureOffset = new Vector2(-Time.unscaledTime * 1.5f, 0);
                 Color col = aimPerfect ? Art.Hex("#ff9de0") : new Color(1f, 0.8f, 0.35f, 1f);
-                if (tm.HasProperty("_TintColor")) tm.SetColor("_TintColor", col * 0.6f);
+                Tint(tm, new Color(col.r * 1.5f, col.g * 1.5f, col.b * 1.5f, 1f));
                 if (aimValid)
                 {
                     float d = Data.ImpactRad * (1f + R.Stat("impactRad")) * 2f;
                     landRing.position = aimHit + Vector3.up * 0.06f; landRing.localScale = new Vector3(d, d, 1f);
-                    if (ringMat.HasProperty("_TintColor")) ringMat.SetColor("_TintColor", col * 0.55f);
+                    Tint(ringMat, new Color(col.r * 1.3f, col.g * 1.3f, col.b * 1.3f, 0.95f));
                 }
                 float z = R.PerfectZone();
                 perfectStrip.position = new Vector3(0, 0.05f, shelfZ + z / 2f);
                 perfectStrip.localScale = new Vector3(Data.HalfW * 2f - 0.2f, z, 1f);
-                if (stripMat.HasProperty("_TintColor")) stripMat.SetColor("_TintColor", new Color(1f, 0.45f, 0.75f, aimPerfect ? 0.7f : 0.3f));
+                Tint(stripMat, new Color(1f, 0.4f, 0.75f, aimPerfect ? 0.6f : 0.3f));
             }
         }
 

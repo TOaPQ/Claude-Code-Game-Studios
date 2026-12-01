@@ -519,7 +519,7 @@ namespace PartyTrio.ChainDelivery
             Hud.Rect(x + 16, y, 720 - 32, 5, Prim.Hex("#7dff9b"));   // inset: a full-width bar pokes out past the rounded corners
             Hud.Text("사슬 배달", x, y + 24, 720, 50, 38, Prim.Hex("#7dff9b"), TextAnchor.MiddleCenter, true);
             Hud.Text("드론들이 판 하나의 모서리를 줄로 하나씩 잡고 있고, 짐은 그 판 위에 그냥 얹혀 있습니다. 한 대만 높아지거나 급하게 움직이면 판이 기울고 짐이 미끄러져 떨어집니다. 컴퓨터 일행은 천천히만 따라 올라오니, 키를 오래 누르지 말고 짧게 톡톡 눌러 수평을 맞추며, 건물 사이 거리를 따라 오른쪽 끝 옥상에 판을 내려놓으세요. 전기에 닿은 드론은 잠깐 꺼집니다.",
-                x + 40, y + 84, 640, 104, 16, Hud.Ink);
+                x + 40, y + 84, 640, 108, 14, Hud.Ink);   // five lines at 16 pt ran past the box and the last one was cut off
             Hud.Text("드론 수", x + 40, y + 196, 200, 24, 15, Hud.Dim);
             for (int n = 2; n <= 4; n++)
                 if (Hud.Toggle(x + 40 + (n - 2) * 110, y + 226, 100, 40, n + "대", droneCount == n)) droneCount = n;

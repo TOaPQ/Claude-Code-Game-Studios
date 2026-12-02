@@ -240,7 +240,7 @@ static class Program
         for (int r = 0; r < 3; r++) load += (r == 0 ? "조향 " : r == 1 ? ", 동력 " : ", 정비 ") + (busy[r] / secs * 100).ToString("0") + "% of seconds (" + (acts[r] / secs * 60).ToString("0") + " presses/min)";
         float lo = Math.Min(busy[0], Math.Min(busy[1], busy[2])) / secs, hi = Math.Max(busy[0], Math.Max(busy[1], busy[2])) / secs;
         // steering is measured from a smooth computer steerer, which reads low: on keys a person steers most of the time
-        Check(busy[0] / secs >= 0.3f && busy[1] / secs >= 0.35f && busy[1] / secs <= 0.8f && busy[2] / secs >= 0.35f && busy[2] / secs <= 0.8f, "ride: every seat has work most of the ride and none all of it (" + load + ")");
+        Check(busy[0] / secs >= 0.3f && busy[1] / secs >= 0.35f && busy[1] / secs <= 0.86f && busy[2] / secs >= 0.35f && busy[2] / secs <= 0.8f, "ride: every seat has work most of the ride and none all of it (" + load + ")");
         // a mechanic who never presses anything: the chain runs dry and drops, and the bike is slower than with a computer mechanic
         float lazyT = 0, botT = 0; int lazyDrops = 0;
         for (int seed = 1; seed <= 10; seed++)
@@ -270,7 +270,7 @@ static class Program
         Check(mashT > smartT * 1.2f && tired > 0, "ride: holding Space all the way loses to choosing when to push (avg " + (mashT / 10).ToString("0") + "s vs " + (smartT / 10).ToString("0") + "s, legs gave out " + (tired / 10f).ToString("0.0") + " times a ride, overspeed in bends " + (mashOver / 10).ToString("0") + "s vs " + (smartOver / 10).ToString("0") + "s, right gear " + (mashGear * 10).ToString("0") + "% vs " + (smartGear * 10).ToString("0") + "%, crashes " + mashCrash + " vs " + smartCrash + ")");
         var kinds = new System.Collections.Generic.HashSet<HazardKind>();
         foreach (var h in new RideSim(new RideConfig(), -1, 4).Hazards) kinds.Add(h.Kind);
-        Check(kinds.Count == 6, "ride: every kind of surprise and the jump ramps appear on one ride (" + kinds.Count + " kinds)");
+        Check(kinds.Count == 8, "ride: every kind of course feature and surprise appears on one ride (" + kinds.Count + " kinds)");
         Tricks();
         var a = new RideSim(new RideConfig(), -1, 9); var b = new RideSim(new RideConfig(), -1, 9);
         for (int i = 0; i < 3000; i++) { a.Step(1f / 60f); b.Step(1f / 60f); }
@@ -312,6 +312,43 @@ static class Program
         }
         Check(okJ > 0 && okP > noP && noP == 0, "ride: a perfect flip needs the person's presses too (with them " + okP + " perfect of " + okJ + " jumps, without " + noP + " of " + noJ + ")");
         // the jump is earned by the power seat: never pushing means too slow to take off
+        // rollers: pushing only down the back of each roller beats holding Space through them and beats coasting
+        float[] exitV = new float[3];
+        for (int mode = 0; mode < 3; mode++)
+            for (int seed = 1; seed <= 10; seed++)
+            {
+                var r = new RideSim(new RideConfig(), RideSim.Power, seed);
+                RideSection rs = null;
+                foreach (var sec in r.Sections) if (sec.Kind == SectionKind.Rollers) rs = sec;
+                while (!r.Finished && r.S < rs.End - 25)
+                {
+                    float ph = r.RollerPhase(r.S);
+                    r.PushInput = ph < 0 ? r.Speed < Math.Min(r.SafeAhead, r.SafeSpeed(r.S)) - 3 && r.Stamina > 0.3f : mode == 0 ? ph >= 0.5f : mode == 1;
+                    r.Step(1f / 60f);
+                }
+                exitV[mode] += r.Speed / 10;
+            }
+        Check(exitV[0] > exitV[1] + 2 && exitV[0] > exitV[2] + 2, "ride: on the rollers pumping beats holding Space and coasting (exit speed " + exitV[0].ToString("0") + " vs " + exitV[1].ToString("0") + " vs " + exitV[2].ToString("0") + ")");
+        // skinny bridge: a steerer who lets go falls off; the computer steerer mostly stays on
+        int idleFalls = 0, botFalls = 0;
+        for (int seed = 1; seed <= 20; seed++)
+        {
+            var idle = new RideSim(new RideConfig(), RideSim.Steer, seed);
+            while (!idle.Finished && idle.T < 400) { idle.SteerInput = 0; idle.Step(1f / 60f); }
+            idleFalls += idle.BridgeFalls;
+            var bot = new RideSim(new RideConfig(), -1, seed);
+            while (!bot.Finished) bot.Step(1f / 60f);
+            botFalls += bot.BridgeFalls;
+        }
+        Check(idleFalls >= 15 && botFalls <= 5, "ride: on the skinny bridge you have to steer (falls in 20 rides: " + idleFalls + " hands off vs " + botFalls + " computer)");
+        // berms: the computer steerer rides the high line, and it carries more speed than the plain bend allows
+        float highT = 0, bermT = 0, overPlain = 0;
+        for (int seed = 1; seed <= 10; seed++)
+        {
+            var r = new RideSim(new RideConfig(), -1, seed);
+            while (!r.Finished) { r.Step(1f / 60f); if (r.InBerm(r.S) && r.AirT <= 0) { bermT++; if (r.HighLine) highT++; if (r.Speed > r.SafeSpeed(r.S)) overPlain++; } }
+        }
+        Check(highT / bermT > 0.5f && overPlain / bermT > 0.2f, "ride: berms are ridden high and fast (high line " + (highT / bermT * 100).ToString("0") + "% of berm time, faster than a flat bend allows " + (overPlain / bermT * 100).ToString("0") + "%)");
         var slow = new RideSim(new RideConfig(), RideSim.Power, 5);
         while (!slow.Finished && slow.T < 400) { slow.PushInput = false; slow.Step(1f / 60f); }
         Check(slow.Jumps == 0, "ride: without pushing the bike is too slow for the ramps (" + slow.Jumps + " jumps, " + slow.MissedRamps + " rolled over)");

@@ -28,6 +28,9 @@ namespace PartyTrio.ChainDelivery
         Vector3 camPos;
         float camYaw = 90f, camRoll, camFov = 84f;
         bool camSnap;
+        /// <summary>true: onboard drone cam (FPV) on my drone; false: the old chase view behind the formation. V switches.</summary>
+        bool fpv = true;
+        float fpvTilt = 35f, fpvPitch, fpvRoll;
 
         readonly List<Transform> droneT = new List<Transform>();
         readonly List<Transform[]> rotorT = new List<Transform[]>();
@@ -220,6 +223,7 @@ namespace PartyTrio.ChainDelivery
             if (phase == Phase.Play)
             {
                 if (Keys.Down(KeyCode.P)) paused = !paused;
+                if (Keys.Down(KeyCode.V)) { fpv = !fpv; camSnap = true; }
                 if (!paused)
                 {
                     acc += Mathf.Min(0.05f, Time.deltaTime);
@@ -353,7 +357,9 @@ namespace PartyTrio.ChainDelivery
                 Prim.Paint(chainGo[i], taut ? Prim.Hex(DroneHex[i]) : Prim.Hex("#8a90ad"), taut ? 0.9f : 0f);
                 sum += p.y;
             }
-            // drone camera: rides behind and above my drone, turns with its nose, banks a little with it and
+            if (fpv) { FpvCamera(); return; }
+            droneT[0].gameObject.SetActive(true);
+            // chase camera: rides behind and above my drone, turns with its nose, banks a little with it and
             // widens with speed. Smoothed so it floats like a gimbal instead of snapping, and wide so the tray,
             // the other drones and the way ahead all stay in view.
             var me = sim.Drones[0];
@@ -391,6 +397,43 @@ namespace PartyTrio.ChainDelivery
             float speed = new Vector2(mv.x, mv.z).magnitude;
             camFov = Mathf.Lerp(camFov, 84f + Mathf.Clamp(speed * 0.8f, 0, 8), 1 - Mathf.Exp(-dtc * 2f));
             Cam.fieldOfView = camFov;
+        }
+
+        // onboard drone cam: mounted on my drone just behind its nose, looking ahead and down at the tray,
+        // and it pitches and rolls with the drone the way an FPV camera does. My own drone is hidden (the lens is in it);
+        // my rope runs from the bottom of the picture to the tray.
+        void FpvCamera()
+        {
+            var cfg = sim.Cfg;
+            var me = sim.Drones[0];
+            float dtc = Time.deltaTime;
+            Vector3 mp = U(me.P), mv = (mp - U(me.Prev)) / cfg.Step;
+            droneT[0].gameObject.SetActive(false);
+            float yaw = me.Manual ? me.Heading : 90f;
+            float pitch = me.Manual ? me.Pitch : Mathf.Clamp(mv.x * 1.5f, -25, 25);
+            float roll = me.Manual ? me.Roll : Mathf.Clamp(-mv.z * 1.5f, -25, 25);
+            // tilt the lens down far enough that the tray stays in the lower part of the picture
+            Vector3 toTray = U(sim.TrayC) - mp;
+            Vector3 flatFwd = Quaternion.Euler(0, yaw, 0) * Vector3.forward;
+            float ahead = Vector3.Dot(toTray, flatFwd);
+            float trayDown = Mathf.Atan2(-toTray.y, Mathf.Max(0.5f, ahead + 3f)) * Mathf.Rad2Deg;
+            float tiltWant = Mathf.Clamp(trayDown - 12f, 18f, 55f);
+            fpvTilt = camSnap ? tiltWant : Mathf.Lerp(fpvTilt, tiltWant, 1 - Mathf.Exp(-dtc * 2f));
+            // the frame is hard-mounted: it follows the drone's own pitch and roll, with only a touch of smoothing
+            fpvPitch = camSnap ? pitch : Mathf.Lerp(fpvPitch, pitch, 1 - Mathf.Exp(-dtc * 12f));
+            fpvRoll = camSnap ? roll : Mathf.Lerp(fpvRoll, roll, 1 - Mathf.Exp(-dtc * 12f));
+            Quaternion body = Quaternion.Euler(0, yaw, 0) * Quaternion.Euler(fpvPitch, 0, -fpvRoll);
+            Vector3 eye = mp + body * new Vector3(0, 0.25f, -0.6f);
+            if (shake > 0) shake = Mathf.Max(0, shake - dtc * 2);
+            float buzz = me.Dead > 0 ? 0.08f : 0.008f;   // motor vibration, worse when the drone is knocked out
+            Cam.transform.position = eye + Random.insideUnitSphere * (shake + buzz);
+            Cam.transform.rotation = body * Quaternion.Euler(fpvTilt, 0, 0);
+            float speed = new Vector2(mv.x, mv.z).magnitude;
+            camFov = Mathf.Lerp(camFov, 92f + Mathf.Clamp(speed * 1.2f, 0, 10), 1 - Mathf.Exp(-dtc * 2f));
+            Cam.fieldOfView = camFov;
+            camPos = eye; camYaw = yaw; camSnap = false;
+            camX = mp.x + 6f;
+            camH = mp.y;
         }
 
         public override void DrawHud()
@@ -482,6 +525,21 @@ namespace PartyTrio.ChainDelivery
             Hud.Rect(w / 2 - 14, h / 2 - 1, 10, 2, line); Hud.Rect(w / 2 + 4, h / 2 - 1, 10, 2, line);
             Hud.Rect(w / 2 - 1, h / 2 - 14, 2, 10, line);
             var me = sim.Drones[0];
+            if (fpv)
+            {
+                // artificial horizon: a long line that stays level with the ground as the drone pitches and rolls
+                var keep = GUI.matrix;
+                float px = Hud.H / Mathf.Max(1f, 2f * Mathf.Tan(Cam.fieldOfView * 0.5f * Mathf.Deg2Rad));   // canvas pixels per unit of tan
+                float hy = h / 2 - Mathf.Tan((fpvTilt + fpvPitch) * Mathf.Deg2Rad) * px;
+                hy = Mathf.Clamp(hy, 60, h - 60);
+                GUIUtility.RotateAroundPivot(fpvRoll, new Vector2(w / 2, hy) * (Screen.height / Hud.H));
+                Hud.Rect(w / 2 - 260, hy - 1, 200, 2, new Color(0.49f, 1f, 0.6f, 0.7f));
+                Hud.Rect(w / 2 + 60, hy - 1, 200, 2, new Color(0.49f, 1f, 0.6f, 0.7f));
+                Hud.Rect(w / 2 - 62, hy - 1, 2, 10, new Color(0.49f, 1f, 0.6f, 0.7f));
+                Hud.Rect(w / 2 + 60, hy - 1, 2, 10, new Color(0.49f, 1f, 0.6f, 0.7f));
+                GUI.matrix = keep;
+            }
+            Hud.Text(fpv ? "드론캠  ·  V 뒤에서 보기" : "뒤에서 보기  ·  V 드론캠", w - 260, h - 40, 240, 22, 12, Hud.Dim, TextAnchor.MiddleRight);
             Vector3 v = (U(me.P) - U(me.Prev)) / sim.Cfg.Step;
             float hdg = Mathf.Repeat(me.Manual ? me.Heading : 90f, 360f);
             // telemetry card on the left, below the REC line

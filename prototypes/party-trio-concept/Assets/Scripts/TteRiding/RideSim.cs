@@ -9,7 +9,7 @@ namespace PartyTrio.TteRiding
     public sealed class RideConfig
     {
         public float Length = 3000f;
-        public float TimeLimit = 135f;
+        public float TimeLimit = 120f;
         public int Hp = 5;
         /// <summary>Half road width in lateral units. A narrow mountain road.</summary>
         public float HalfWidth = 80f;
@@ -29,8 +29,6 @@ namespace PartyTrio.TteRiding
         public float StaminaUse = 0.22f, StaminaBack = 0.12f, TiredTime = 3.5f;
         /// <summary>Safe speed through a bend: SafeBase minus SafeDrop for each unit of bend. Faster than that, the bend throws the bike out much harder.</summary>
         public float SafeBase = 50f, SafeDrop = 8f, OverPush = 3.5f;
-        /// <summary>Shifting gear while power is above this and pushing throws the chain.</summary>
-        public float ShiftLoad = 0.7f;
         /// <summary>Jump ramps: how many, the speed needed to take off, and the air time at that speed (more when faster).</summary>
         public int Ramps = 5;
         public float RampMin = 30f, AirBase = 2.3f;
@@ -47,19 +45,22 @@ namespace PartyTrio.TteRiding
         /// <summary>Rollers: speed gained per second pushing down the back of a roller, lost per second on its face (more when pushing into it).</summary>
         public float PumpGain = 16f, PumpLoss = 5f, PumpWaste = 9f;
         /// <summary>Stream crossing: top speed in the water and the chain oil it washes off.</summary>
-        public float WaterSpeed = 13f, WaterOil = 0.35f;
+        public float WaterSpeed = 13f;
         /// <summary>Small rock hit in a rock garden: speed kept.</summary>
         public float StoneKeep = 0.55f;
-        /// <summary>Chain oil used per second (more on a climb and in mud), what one oil tap adds, and below what the chain grinds.</summary>
-        public float OilUse = 0.09f, OilTap = 0.34f, OilLow = 0.35f;
+        /// <summary>균형: hop length and the wait before the next, how close to a ramp lip a hop counts as a pop, and the air a pop adds.</summary>
+        public float HopTime = 0.42f, HopCool = 0.75f, PopWindow = 14f, PopAir = 0.6f;
+        /// <summary>균형: speed lost per second on a climb with the weight back or centred (front wheel lifts), and with the weight off-centre elsewhere.</summary>
+        public float ClimbLift = 7f, OffLean = 2.5f;
+        /// <summary>Log across the course not hopped: speed kept.</summary>
+        public float LogKeep = 0.35f;
         /// <summary>How hard a bend pushes the bike to its outside. Higher means more steering between surprises.</summary>
         public float BendPush = 0.7f;
-        public int ChainMashNeeded = 7;
         public float CrashTime = 2.2f;
     }
 
     /// <summary>Kinds of surprise on the mountain road.</summary>
-    public enum HazardKind { Rock, Animal, Tree, Mud, Ramp, Stone, Drop, Water }
+    public enum HazardKind { Rock, Animal, Tree, Mud, Ramp, Stone, Drop, Water, Log }
 
     /// <summary>Pieces of the race course, in the order a downhill / enduro course would string them.</summary>
     public enum SectionKind { Start, Sprint, Berms, RockGarden, JumpLine, Climb, Rollers, Bridge, Drop, Forest, Split, Water, Cliff, Finish }
@@ -87,13 +88,13 @@ namespace PartyTrio.TteRiding
     }
 
     /// <summary>
-    /// Rules for 떼라이딩: one three-seat bike, three jobs (0 조향, 1 동력, 2 정비).
+    /// Rules for 떼라이딩: one three-seat bike, three jobs (0 조향, 1 동력, 2 균형).
     /// There is no brake; speed only comes from, and only drops with, the pedal rhythm.
     /// Engine-free so it can be tested headless.
     /// </summary>
     public sealed class RideSim
     {
-        public const int Steer = 0, Power = 1, Mech = 2;
+        public const int Steer = 0, Power = 1, Balance = 2;
         /// <summary>Course order, start to finish, with each piece's length and slope. Modelled on a downhill / enduro race:
         /// start ramp, pedal sprint, berms, rock garden, jumps, a climb, a rhythm section, a skinny bridge, a drop, forest singletrack,
         /// an A/B line split, a stream, a second climb, more berms, a cliff road with rockfall, the big jump line and the finish sprint.</summary>
@@ -113,12 +114,11 @@ namespace PartyTrio.TteRiding
         int lastSection = -1;
         float tapeCool, lastRoller = -1, wobble;
         bool pumpOk = true;
-        readonly List<float> chainAt = new List<float>();
         readonly Random rng;
 
         /// <summary>Seat the person sits in, or -1 when the computer rides every seat.</summary>
         public int Role;
-        public float T, S, D, Speed, PowerLevel = 0.3f, Crash, Sync, BeatT, BeatFx, MsgT, SteerNow, Oil = 1f;
+        public float T, S, D, Speed, PowerLevel = 0.3f, Crash, Sync, BeatT, BeatFx, MsgT, SteerNow;
         /// <summary>동력: legs left (0..1), seconds the legs are gone, and whether the rider is pushing hard right now.</summary>
         public float Stamina = 1f, Tired;
         public bool Pushing;
@@ -126,8 +126,12 @@ namespace PartyTrio.TteRiding
         public bool PushInput;
         /// <summary>Lowest safe speed over the next stretch of road, and how far ahead that tightest bend is (road units).</summary>
         public float SafeAhead = 46f, SafeAt;
-        public int Hp, Gear = 2, ChainMash;
-        public bool ChainOn = true, Boost, Finished, Won;
+        public int Hp;
+        public bool Boost, Finished, Won;
+        /// <summary>균형: where the riders' weight is (-1 back, 0 centre, 1 forward), seconds left in a hop, and whether this hop popped off a ramp lip.</summary>
+        public int Lean;
+        public float HopT, hopCool;
+        bool popped;
         public string Msg = "", BeatWord = "", FailWhy = "";
 
         // ---------- jumps and tricks ----------
@@ -152,8 +156,8 @@ namespace PartyTrio.TteRiding
 
         // per-seat records for the end report
         public int Crashes, Dodged, WrongWay;
-        public float OffRoad, PowerSum, PowerN, GearOk, GearN, ChainOffTime, DryTime, OverSpeed;
-        public int LoadDrops;
+        public float OffRoad, PowerSum, PowerN, LeanOk, LeanN, OverSpeed;
+        public int Hops, Cleared, LogHits, Pops, OverBars;
 
         /// <summary>Workload per seat: presses or real steering per seat, and how many one-second windows had any.</summary>
         public readonly int[] Actions = new int[3];
@@ -166,7 +170,8 @@ namespace PartyTrio.TteRiding
 
         float botPushHold;
         bool botPush;
-        float botSteerNoise, botGearDelay, botChainFix;
+        float botSteerNoise, botLeanDelay;
+        readonly HashSet<RideHazard> botHopped = new HashSet<RideHazard>();
 
         public RideSim(RideConfig cfg, int role, int seed)
         {
@@ -208,7 +213,9 @@ namespace PartyTrio.TteRiding
                     case SectionKind.Forest:
                     {
                         int side = sec.Side;
+                        Hazards.Add(new RideHazard { Kind = HazardKind.Log, S = a + L * 0.12f, D = 0, W = hw + 40, Len = 3 });
                         Hazards.Add(new RideHazard { Kind = HazardKind.Tree, S = a + L * 0.3f, D = side * hw * 0.5f, W = hw * 0.5f + 10, Len = 6 });
+                        Hazards.Add(new RideHazard { Kind = HazardKind.Log, S = a + L * 0.47f, D = 0, W = hw + 40, Len = 3 });
                         Hazards.Add(new RideHazard { Kind = HazardKind.Animal, S = a + L * 0.62f, D = -side * (hw + 30), V = side * (38 + Rnd() * 18), W = 13, Len = 7 });
                         Hazards.Add(new RideHazard { Kind = HazardKind.Mud, S = a + L * 0.85f, D = (Rnd() - .5f) * hw * 0.8f, W = 34, Len = 24 });
                         break;
@@ -229,18 +236,21 @@ namespace PartyTrio.TteRiding
                         for (int k = 0; k < 3; k++)
                             Hazards.Add(new RideHazard { Kind = HazardKind.Rock, S = a + 45 + k * 65 + Rnd() * 15, D = (Rnd() - .5f) * hw * 1.2f, W = 20, Len = 8 });
                         break;
+                    case SectionKind.Finish:
+                        Hazards.Add(new RideHazard { Kind = HazardKind.Log, S = a + L * 0.45f, D = 0, W = hw + 40, Len = 3 });
+                        break;
                     case SectionKind.Sprint:
+                        Hazards.Add(new RideHazard { Kind = HazardKind.Log, S = a + L * 0.3f, D = 0, W = hw + 40, Len = 3 });
+                        Hazards.Add(new RideHazard { Kind = HazardKind.Log, S = a + L * 0.85f, D = 0, W = hw + 40, Len = 3 });
                         Hazards.Add(new RideHazard { Kind = HazardKind.Animal, S = a + L * 0.6f, D = sec.Side * (hw + 30), V = -sec.Side * (38 + Rnd() * 18), W = 13, Len = 7 });
                         break;
                     case SectionKind.Climb:
                         Hazards.Add(new RideHazard { Kind = HazardKind.Tree, S = a + L * 0.5f, D = sec.Side * hw * 0.5f, W = hw * 0.5f + 10, Len = 6 });
+                        Hazards.Add(new RideHazard { Kind = HazardKind.Log, S = a + L * 0.8f, D = 0, W = hw + 40, Len = 3 });
                         break;
                 }
             }
             Hazards.Sort((a, b) => a.S.CompareTo(b.S));
-            float len = cfg.Length;
-            chainAt.Add(len * 0.15f + Rnd() * 150); chainAt.Add(len * 0.38f + Rnd() * 200);
-            chainAt.Add(len * 0.6f + Rnd() * 200); chainAt.Add(len * 0.8f + Rnd() * 150);
         }
 
         float Rnd() { return (float)rng.NextDouble(); }
@@ -354,15 +364,15 @@ namespace PartyTrio.TteRiding
             {
                 case SectionKind.Sprint: return "평지 질주! 동력은 꾹 밟기";
                 case SectionKind.Berms: return "뱅크 커브! 바깥 벽을 타면 안 느려진다";
-                case SectionKind.RockGarden: return "바위 정원! 빈 줄을 따라가기";
+                case SectionKind.RockGarden: return "바위 정원! 빈 줄로, 막히면 점프. 균형은 뒤로";
                 case SectionKind.JumpLine: return "점프 라인! 점프대 가운데, 속도 유지";
-                case SectionKind.Climb: return "오르막! 1단, 다리 아껴 쓰기";
+                case SectionKind.Climb: return "오르막! 균형은 앞으로, 동력은 다리 아껴 쓰기";
                 case SectionKind.Rollers: return "연속 둔덕! 올라갈 땐 떼고 내려갈 땐 밟기";
                 case SectionKind.Bridge: return "외나무 다리! 가운데로 똑바로";
-                case SectionKind.Drop: return "드롭! 속도 " + Math.Round(new RideConfig().DropMin * KmH) + " 넘겨서 뛰어내리기";
-                case SectionKind.Forest: return "숲길! 쓰러진 나무와 사슴 조심";
+                case SectionKind.Drop: return "드롭! 속도 " + Math.Round(new RideConfig().DropMin * KmH) + " 넘기고 균형은 뒤로";
+                case SectionKind.Forest: return "숲길! 통나무는 점프, 사슴 조심";
                 case SectionKind.Split: return "갈림길! 점프대 쪽(A)이 빠르다";
-                case SectionKind.Water: return "개울! 정비는 건너고 바로 기름";
+                case SectionKind.Water: return "개울! 물살에 느려진다";
                 case SectionKind.Cliff: return "낭떠러지 길! 낙석 그림자 피하기";
                 case SectionKind.Finish: return "결승 질주! 전부 쏟아붓기";
                 default: return "출발!";
@@ -385,8 +395,12 @@ namespace PartyTrio.TteRiding
             next = now; return 0;
         }
 
-        /// <summary>Gear that fits the slope: 1 uphill, 2 flat, 3 downhill.</summary>
-        public int IdealGear(int slope) { return slope > 0 ? 1 : slope < 0 ? 3 : 2; }
+        /// <summary>Where the weight belongs at s: forward on climbs (or the front wheel lifts), back on steep rough ground and drops (or you go over the bars), centred elsewhere.</summary>
+        public int IdealLean(float s)
+        {
+            var k = SectionAt(s).Kind;
+            return k == SectionKind.Climb ? 1 : k == SectionKind.Start || k == SectionKind.RockGarden || k == SectionKind.Drop || k == SectionKind.Cliff ? -1 : 0;
+        }
 
         /// <summary>Current beat length in seconds.</summary>
         public float BeatPeriod() { return SlopeAt(S) == 1 ? Cfg.BeatUp : Cfg.Beat; }
@@ -408,40 +422,27 @@ namespace PartyTrio.TteRiding
         /// <summary>Safe speed a crew can plan for: a berm ridden on its high line allows more.</summary>
         public float SafePlan(float s) { return SafeSpeed(s) + (InBerm(s) ? Cfg.BermBonus : 0); }
 
-        /// <summary>Gear change while the power rider strains: the chain jumps off.</summary>
-        bool ShiftUnderLoad()
+        /// <summary>균형: move the weight forward (+1) or back (-1).</summary>
+        public void LeanTo(int dir)
         {
-            if (!Pushing || PowerLevel < Cfg.ShiftLoad) return false;
-            ChainOn = false; ChainMash = 0; LoadDrops++;
-            Say("힘줄 때 기어를 바꿔서 체인이 빠졌다!"); Emit("chain");
-            return true;
+            if (Role != Balance || Crash > 0 || Finished || AirT > 0) return;
+            int l = Math.Max(-1, Math.Min(1, Lean + dir));
+            if (l != Lean) { Lean = l; Act(Balance); Emit("lean"); }
         }
 
-        /// <summary>정비: shift one gear up (+1) or down (-1).</summary>
-        public void Shift(int dir)
+        /// <summary>균형: Space. Everyone lifts the bike: it clears a log or a loose rock, and off a ramp lip it pops for more air.</summary>
+        public void Hop()
         {
-            if (Role != Mech || Crash > 0 || Finished || AirT > 0) return;
-            int g = Math.Max(1, Math.Min(3, Gear + dir));
-            if (g != Gear) { Gear = g; Act(Mech); Emit("gear"); ShiftUnderLoad(); }
+            if (Role != Balance) return;
+            DoHop();
         }
 
-        /// <summary>정비: Space. Puts a dropped chain back on (several taps), otherwise oils the chain.</summary>
-        public void MashChain()
+        void DoHop()
         {
-            if (Role != Mech || Crash > 0 || Finished || AirT > 0) return;
-            if (ChainOn) { OilChain(); return; }
-            ChainMash++;
-            Act(Mech);
-            Emit("gear");
-            if (ChainMash >= Cfg.ChainMashNeeded) { ChainOn = true; Say("체인을 다시 끼웠다"); Emit("fixed"); }
-        }
-
-        void OilChain()
-        {
-            if (Oil > 0.97f) return;
-            Oil = Math.Min(1f, Oil + Cfg.OilTap);
-            Act(Mech);
-            Emit("oil");
+            if (Crash > 0 || Finished || AirT > 0 || HopT > 0 || hopCool > 0) return;
+            HopT = Cfg.HopTime; hopCool = Cfg.HopCool; Hops++; Act(Balance); Emit("hop");
+            foreach (var h in Hazards)
+                if (h.Kind == HazardKind.Ramp && !h.Passed && h.S - S >= 0 && h.S - S < Cfg.PopWindow) { popped = true; break; }
         }
 
         /// <summary>In the air: the person presses an arrow (0 ↑, 1 ↓, 2 ←, 3 →). Right key in time counts for their seat.</summary>
@@ -473,8 +474,9 @@ namespace PartyTrio.TteRiding
         void TakeOff()
         {
             Jumps++; TrickAir = true;
-            AirDur = Cfg.AirBase + Math.Max(0, Speed - Cfg.RampMin) * 0.03f;
+            AirDur = Cfg.AirBase + Math.Max(0, Speed - Cfg.RampMin) * 0.03f + (popped ? Cfg.PopAir : 0);
             AirT = AirDur;
+            if (popped) Pops++;
             for (int i = 0; i < 6; i++) TrickOk[i] = 0;
             for (int i = 0; i < 3; i++)
             {
@@ -482,12 +484,19 @@ namespace PartyTrio.TteRiding
                 botKeyAt[i] = Rnd() < 0.55f + Cfg.BotSkill * 0.35f ? 0.25f + Rnd() * 0.55f : -1;
                 botLandAt[i] = Rnd() < 0.5f + Cfg.BotSkill * 0.4f ? Cfg.ZoneLo + 0.02f + Rnd() * (Cfg.ZoneHi - Cfg.ZoneLo - 0.04f) : -1;
             }
-            Say("점프! 묘기 시작"); Emit("jump");
+            Say(popped ? "팝! 높이 떴다, 묘기 시작" : "점프! 묘기 시작"); Emit("jump");
+            popped = false;
         }
 
         void Land()
         {
-            if (!TrickAir) { Drops++; Say("드롭 착지! 그대로 간다"); Emit("land"); return; }
+            if (!TrickAir)
+            {
+                Drops++;
+                if (Lean > 0) { OverBars++; Crashes++; CrashNow("체중이 앞이라 앞으로 넘어졌다!"); return; }
+                if (Lean == 0) { Speed *= 0.6f; Say("드롭 착지가 거칠다. 균형은 뒤로!"); Emit("bump"); return; }
+                Say("드롭 착지! 그대로 간다"); Emit("land"); return;
+            }
             for (int i = 0; i < 6; i++) if (TrickOk[i] == 0) TrickOk[i] = -1;
             int n = 0; foreach (var o in TrickOk) if (o > 0) n++;
             TrickScore = n;
@@ -548,10 +557,13 @@ namespace PartyTrio.TteRiding
             return null;
         }
 
+        /// <summary>Korean name of a hazard kind.</summary>
+        public static string HazardName(HazardKind k) { return Name(k); }
+
         static string Name(HazardKind k)
         {
             return k == HazardKind.Ramp ? "점프대" : k == HazardKind.Rock ? "낙석" : k == HazardKind.Animal ? "사슴" : k == HazardKind.Tree ? "쓰러진 나무" : k == HazardKind.Mud ? "진흙"
-                : k == HazardKind.Stone ? "바위" : k == HazardKind.Drop ? "드롭" : "개울";
+                : k == HazardKind.Stone ? "바위" : k == HazardKind.Drop ? "드롭" : k == HazardKind.Log ? "통나무" : "개울";
         }
 
         /// <summary>Short warning text for a hazard, e.g. "낙석! 오른쪽으로".</summary>
@@ -564,7 +576,8 @@ namespace PartyTrio.TteRiding
                 case HazardKind.Tree: return "나무가 " + (h.D < 0 ? "왼쪽" : "오른쪽") + "을 막았다. " + (h.D < 0 ? "오른쪽" : "왼쪽") + "으로";
                 case HazardKind.Mud: return "진흙탕. 밟으면 느려진다";
                 case HazardKind.Ramp: return "점프대! 가운데로 타고 속도 " + Math.Round(Cfg.RampMin * KmH) + " 넘기";
-                case HazardKind.Stone: return "바위! 빈 줄로";
+                case HazardKind.Stone: return "바위! 빈 줄로, 아니면 점프";
+                case HazardKind.Log: return "통나무! 균형이 Space로 점프";
                 case HazardKind.Drop: return "드롭! 속도 " + Math.Round(Cfg.DropMin * KmH) + " 넘기";
                 default: return "개울! 느려지고 기름이 씻긴다";
             }
@@ -611,8 +624,7 @@ namespace PartyTrio.TteRiding
 
             // 동력: hold to push hard (fast, but it costs legs), let go to pedal easy (legs come back).
             // The choices: spend legs on climbs and straights, ease off before tight bends (there is no brake),
-            // and ease off when the mechanic needs to change gear, or the chain jumps.
-            int idealNow = IdealGear(slope);
+            // and pump the rollers.
             for (float a = 10; a <= 90; a += 10)
             {
                 float sv = SafePlan(S + a);
@@ -625,17 +637,16 @@ namespace PartyTrio.TteRiding
                 var nr = Next();
                 if (nr != null && nr.Kind == HazardKind.Ramp && nr.S - S < 160) target = Math.Max(target, Cfg.RampMin + 5);   // speed up for the jump
                 if (nr != null && nr.Kind == HazardKind.Drop && nr.S - S < 160) target = Math.Max(target, Cfg.DropMin + 6);
-                bool wantGear = Gear != idealNow && ChainOn;
                 bool legs = Stamina > 0.3f || (Pushing && Stamina > 0.05f) || (slope > 0 && Stamina > 0.12f);
                 // decide, then stick with it for a moment, like a person would
                 botPushHold -= dt;
                 if (botPushHold <= 0)
                 {
-                    bool want = !wantGear && legs && Speed < (Pushing ? target + 1 : target - 3);
+                    bool want = legs && Speed < (Pushing ? target + 1 : target - 3);
                     if (want != Pushing) botPushHold = 0.5f;
                     botPush = want;
                 }
-                if (wantGear || !legs) botPush = false;
+                if (!legs) botPush = false;
                 push = botPush;
             }
             else push = PushInput;
@@ -663,41 +674,33 @@ namespace PartyTrio.TteRiding
             }
             BeatT += dt * (0.6f + PowerLevel);   // crank picture only
 
-            // 정비
-            int ideal = IdealGear(slope);
-            if (IsBot(Mech))
+            // 균형: weight forward on climbs, back on steep rough ground; hop logs and blocking rocks, pop off ramp lips
+            if (hopCool > 0) hopCool -= dt;
+            if (HopT > 0) HopT -= dt;
+            int ideal = IdealLean(S + 25);   // a rider shifts a moment before the ground changes
+            if (IsBot(Balance))
             {
-                if (Gear != ideal && Pushing && PowerLevel >= Cfg.ShiftLoad && skill > 0.5f) { }   // waits for the power rider to ease off
-                else if (Gear != ideal)
+                if (Lean != ideal)
                 {
-                    botGearDelay += dt;
-                    if (botGearDelay > 0.5f + (1 - skill) * 2.5f) { Gear += Math.Sign(ideal - Gear); botGearDelay = 0.2f; Act(Mech); Emit("gear"); ShiftUnderLoad(); }
+                    botLeanDelay += dt;
+                    if (botLeanDelay > 0.3f + (1 - skill) * 2f) { Lean += Math.Sign(ideal - Lean); botLeanDelay = 0.15f; Act(Balance); Emit("lean"); }
                 }
-                else botGearDelay = 0;
-                if (!ChainOn)
+                else botLeanDelay = 0;
+                foreach (var h in Hazards)
                 {
-                    botChainFix += dt;
-                    if (Rnd() < dt * 3.5f) Act(Mech);   // a computer mechanic mashes too
-                    if (botChainFix > 2.4f) { ChainOn = true; botChainFix = 0; Say("체인을 다시 끼웠다"); Emit("fixed"); }
+                    float ds = h.S - S;
+                    if (h.Passed || h.Hit || ds < 0 || ds > 60) continue;
+                    bool hopIt = h.Kind == HazardKind.Log || h.Kind == HazardKind.Ramp
+                        || (h.Kind == HazardKind.Stone || h.Kind == HazardKind.Tree) && Math.Abs(h.D - D) < h.W + 10;
+                    if (!hopIt) continue;
+                    float lead = h.Kind == HazardKind.Ramp ? 6 : Speed * Cfg.HopTime * 0.45f;   // take off so the hop peaks over it
+                    if (ds > lead || ds < lead - 8) continue;
+                    if (!botHopped.Contains(h)) { botHopped.Add(h); if (Rnd() < 0.55f + skill * 0.4f) DoHop(); }
                 }
             }
-            // chain oil runs out; dry chain grinds, an empty one jumps off
-            if (ChainOn)
-            {
-                Oil = Math.Max(0, Oil - Cfg.OilUse * (slope > 0 ? 1.5f : 1f) * dt);
-                if (IsBot(Mech) && Oil < 0.55f && Rnd() < dt * (1.5f + skill * 3f)) OilChain();
-                if (Oil <= 0) { ChainOn = false; ChainMash = 0; Oil = 0.5f; Say("기름이 말라 체인이 빠졌다!"); Emit("chain"); }
-            }
-            if (chainAt.Count > 0 && S > chainAt[0])
-            {
-                chainAt.RemoveAt(0); ChainOn = false; ChainMash = 0;
-                Say("체인이 빠졌다! 정비가 끼워야 한다"); Emit("chain");
-            }
-            if (!ChainOn) ChainOffTime += dt;
-            if (ChainOn && Oil < Cfg.OilLow) DryTime += dt;
-            int gd = Math.Abs(Gear - ideal);
-            float gearF = (gd == 0 ? 1f : gd == 1 ? 0.62f : 0.38f) * (Oil < Cfg.OilLow ? 0.8f : 1f);
-            GearN += dt; if (gd == 0) GearOk += dt;
+            int leanNow = IdealLean(S);
+            LeanN += dt; if (Lean == leanNow) LeanOk += dt;
+            float leanDrag = leanNow == 1 && Lean < 1 ? Cfg.ClimbLift * (Lean < 0 ? 1.5f : 1f) : Lean != leanNow ? Cfg.OffLean * Math.Abs(Lean - leanNow) : 0;
 
             // 조향
             foreach (var h in Hazards)
@@ -725,7 +728,7 @@ namespace PartyTrio.TteRiding
                         float ds = h.S - S;
                         if (h.Hit || h.Passed || ds < -h.Len || ds > look) continue;
                         if (h.Kind == HazardKind.Rock && RockFall(h) < 0.35f) continue;
-                        if (h.Kind == HazardKind.Drop || h.Kind == HazardKind.Water) continue;
+                        if (h.Kind == HazardKind.Drop || h.Kind == HazardKind.Water || h.Kind == HazardKind.Log) continue;
                         float hd = h.D;
                         if (h.Kind == HazardKind.Animal) hd += h.V * Math.Max(0, ds) / Math.Max(Speed, 8);
                         float need = h.W + 16;
@@ -801,19 +804,22 @@ namespace PartyTrio.TteRiding
                     continue;
                 }
                 if (S < h.S - h.Len || Math.Abs(h.D - D) >= h.W + 10 || !Blocking(h)) continue;
-                if (h.Kind == HazardKind.Mud) { inMud = true; Oil = Math.Max(0, Oil - 0.25f * dt); continue; }
+                if (h.Kind == HazardKind.Mud) { if (HopT <= 0) inMud = true; continue; }
                 if (h.Kind == HazardKind.Water)
                 {
                     inWater = true;
-                    if (h.Good == 0) { h.Good = 1; Oil = Math.Max(0.05f, Oil - Cfg.WaterOil); Emit("splash"); }
+                    if (h.Good == 0) { h.Good = 1; Emit("splash"); }
                     continue;
                 }
+                bool hoppable = h.Kind == HazardKind.Stone || h.Kind == HazardKind.Log || h.Kind == HazardKind.Tree;
+                if (hoppable && HopT > 0) { h.Hit = true; Cleared++; Emit("dodge"); continue; }   // lifted clean over it
                 h.Hit = true;
-                if (h.Kind == HazardKind.Stone)
+                if (h.Kind == HazardKind.Stone || h.Kind == HazardKind.Log)
                 {
-                    Stones++; Speed *= Cfg.StoneKeep; D += (Rnd() - .5f) * 24;
-                    if (Gear == 3 && ChainOn) { ChainOn = false; ChainMash = 0; Say("바위에 덜컹! 높은 기어라 체인이 빠졌다"); Emit("chain"); }
-                    else { Say("바위에 덜컹! 느려졌다"); Emit("bump"); }
+                    if (Lean > 0 && SlopeAt(S) < 0) { OverBars++; Crashes++; CrashNow("체중이 앞이라 앞으로 넘어졌다!"); CheckEnd(); return; }
+                    if (h.Kind == HazardKind.Log) { LogHits++; Speed *= Cfg.LogKeep; Say("통나무에 걸렸다! 점프했어야"); }
+                    else { Stones++; Speed *= Cfg.StoneKeep; D += (Rnd() - .5f) * 24; Say("바위에 덜컹! 느려졌다"); }
+                    Emit("bump");
                     continue;
                 }
                 Crashes++;
@@ -822,12 +828,11 @@ namespace PartyTrio.TteRiding
             }
 
             // 속도: only pedalling (through the gear) makes speed, and the hill. No brake exists.
-            float tv = 9 + 33 * PowerLevel * gearF + (slope == -1 ? 7 : slope == 1 ? -5 : 0);
-            if (!ChainOn) tv = slope == -1 ? 14 : 4;
+            float tv = 9 + 30 * PowerLevel + (slope == -1 ? 7 : slope == 1 ? -5 : 0) - leanDrag;
             if (off) tv = Math.Min(tv, 11);
             if (inMud) tv = Math.Min(tv, 10);
             if (inWater) tv = Math.Min(tv, Cfg.WaterSpeed);
-            bool good = PowerLevel > 0.8f && gd == 0 && !off && ChainOn;
+            bool good = PowerLevel > 0.8f && Lean == leanNow && !off;
             float before = Sync;
             Sync = good ? Sync + dt : 0;
             Boost = Sync > 2.5f || boostT > 0;
@@ -835,7 +840,7 @@ namespace PartyTrio.TteRiding
             if (Sync > 2.5f && before <= 2.5f && boostT <= 0) { Say("셋이 딱 맞았다! 가속"); Emit("boost"); }
             Speed += (Math.Max(2, tv) - Speed) * (1 - MathF.Exp(-dt * 1.6f));
             // rollers: pushing down the back of a roller pumps speed in, pushing into its face wastes it
-            if (roller >= 0 && ChainOn)
+            if (roller >= 0)
             {
                 if (roller < 0.5f) Speed -= (Cfg.PumpLoss + (Pushing ? Cfg.PumpWaste : 0)) * dt;
                 else Speed += (Pushing ? Cfg.PumpGain : 2f) * dt;
@@ -864,20 +869,20 @@ namespace PartyTrio.TteRiding
             return new[]
             {
                 Clamp01(1 - Crashes * 0.2f - WrongWay * 0.15f - OffRoad / t * 2),
-                Clamp01(PowerSum / Math.Max(PowerN, 1) / 0.6f - OverSpeed / t * 2 - LoadDrops * 0.15f),
-                Clamp01(GearOk / Math.Max(GearN, 1) - ChainOffTime / t - DryTime / t),
+                Clamp01(PowerSum / Math.Max(PowerN, 1) / 0.6f - OverSpeed / t * 2),
+                Clamp01(LeanOk / Math.Max(LeanN, 1) - LogHits * 0.08f - OverBars * 0.2f),
             };
         }
 
         /// <summary>0..1 live status per seat for the three status lights.</summary>
         public float[] Lights()
         {
-            int gd = Math.Abs(Gear - IdealGear(SlopeAt(S)));
+            int ld = Math.Abs(Lean - IdealLean(S));
             return new[]
             {
                 1 - Clamp01(Math.Abs(D) / Cfg.HalfWidth) * 0.9f,
                 PowerLevel,
-                !ChainOn ? 0f : Oil < Cfg.OilLow ? 0.3f : gd == 0 ? 1f : gd == 1 ? 0.5f : 0.1f,
+                ld == 0 ? 1f : ld == 1 ? 0.45f : 0.1f,
             };
         }
 

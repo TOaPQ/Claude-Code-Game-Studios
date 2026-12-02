@@ -209,7 +209,7 @@ static class Program
             while (!sim.Finished && sim.T < 400) sim.Step(1f / 60f);
             if (sim.Won) { wins++; tSum += sim.T; }
         }
-        Check(wins >= runs * 0.6, "ride: computer crew arrives in " + wins + "/" + runs + " runs (avg " + (wins > 0 ? tSum / wins : 0).ToString("0") + "s of 135s)");
+        Check(wins >= runs * 0.6, "ride: computer crew arrives in " + wins + "/" + runs + " runs (avg " + (wins > 0 ? tSum / wins : 0).ToString("0") + "s of 120s)");
         // nobody pedalling (person in the power seat, never pressing) must not arrive in time
         var lazy = new RideSim(new RideConfig(), RideSim.Power, 3);
         while (!lazy.Finished && lazy.T < 400) lazy.Step(1f / 60f);
@@ -237,40 +237,52 @@ static class Program
             secs += w.Windows;
         }
         string load = "";
-        for (int r = 0; r < 3; r++) load += (r == 0 ? "조향 " : r == 1 ? ", 동력 " : ", 정비 ") + (busy[r] / secs * 100).ToString("0") + "% of seconds (" + (acts[r] / secs * 60).ToString("0") + " presses/min)";
+        for (int r = 0; r < 3; r++) load += (r == 0 ? "조향 " : r == 1 ? ", 동력 " : ", 균형 ") + (busy[r] / secs * 100).ToString("0") + "% of seconds (" + (acts[r] / secs * 60).ToString("0") + " presses/min)";
         float lo = Math.Min(busy[0], Math.Min(busy[1], busy[2])) / secs, hi = Math.Max(busy[0], Math.Max(busy[1], busy[2])) / secs;
         // steering is measured from a smooth computer steerer, which reads low: on keys a person steers most of the time
-        Check(busy[0] / secs >= 0.3f && busy[1] / secs >= 0.35f && busy[1] / secs <= 0.86f && busy[2] / secs >= 0.35f && busy[2] / secs <= 0.8f, "ride: every seat has work most of the ride and none all of it (" + load + ")");
-        // a mechanic who never presses anything: the chain runs dry and drops, and the bike is slower than with a computer mechanic
-        float lazyT = 0, botT = 0; int lazyDrops = 0;
+        Check(busy[0] / secs >= 0.3f && busy[1] / secs >= 0.35f && busy[1] / secs <= 0.9f && busy[2] / secs >= 0.35f && busy[2] / secs <= 0.8f, "ride: every seat has work most of the ride and none all of it (" + load + ")");
+        // a balance rider who never presses anything: logs stop the bike dead, the front wheel lifts on climbs,
+        // and with the weight centred the drops land rough, so the bike is slower than with a computer balance rider
+        float lazyT = 0, botT = 0; int lazyLogs = 0, botLogs = 0, botHops = 0, botPops = 0, botJumps = 0;
         for (int seed = 1; seed <= 10; seed++)
         {
-            var m = new RideSim(new RideConfig(), RideSim.Mech, seed);
-            m.OnEvent = e => { if (e == "chain") lazyDrops++; };
+            var m = new RideSim(new RideConfig(), RideSim.Balance, seed);
             while (!m.Finished && m.T < 400) m.Step(1f / 60f);
-            lazyT += m.Won ? m.T : 200;
+            lazyT += m.Won ? m.T : 200; lazyLogs += m.LogHits;
             var bm = new RideSim(new RideConfig(), -1, seed);
             while (!bm.Finished && bm.T < 400) bm.Step(1f / 60f);
-            botT += bm.Won ? bm.T : 200;
+            botT += bm.Won ? bm.T : 200; botLogs += bm.LogHits; botHops += bm.Hops; botPops += bm.Pops; botJumps += bm.Jumps;
         }
-        Check(lazyT > botT * 1.2f, "ride: an idle mechanic costs time (avg " + (lazyT / 10).ToString("0") + "s vs " + (botT / 10).ToString("0") + "s, " + (lazyDrops / 10f).ToString("0.0") + " chain drops per ride)");
+        Check(lazyT > botT * 1.15f && lazyLogs > botLogs * 2, "ride: an idle balance rider costs time (avg " + (lazyT / 10).ToString("0") + "s vs " + (botT / 10).ToString("0") + "s, logs hit " + (lazyLogs / 10f).ToString("0.0") + " vs " + (botLogs / 10f).ToString("0.0") + " per ride; computer hops " + (botHops / 10f).ToString("0") + " times, pops " + botPops + " of " + botJumps + " jumps)");
+        // weight matters on its own: leaning forward through the steep descents throws the riders over the bars
+        int fwdCrash = 0, okCrash = 0;
+        for (int seed = 1; seed <= 10; seed++)
+        {
+            var f = new RideSim(new RideConfig(), RideSim.Balance, seed);
+            while (!f.Finished && f.T < 400) { f.Lean = 1; f.Step(1f / 60f); }
+            fwdCrash += f.OverBars;
+            var cb = new RideSim(new RideConfig(), -1, seed);
+            while (!cb.Finished) cb.Step(1f / 60f);
+            okCrash += cb.OverBars;
+        }
+        Check(fwdCrash > 10 && okCrash <= 3, "ride: weight forward on steep ground goes over the bars (" + fwdCrash + " times in 10 rides vs " + okCrash + " for the computer)");
         // power is a choice, not a rhythm: holding Space all the way burns the legs, overspeeds bends and
-        // blocks the mechanic's gear changes, so it does worse than a rider who picks when to push
-        float mashT = 0, smartT = 0, mashOver = 0, smartOver = 0, mashGear = 0, smartGear = 0; int tired = 0, mashCrash = 0, smartCrash = 0;
+        // wastes the rollers, so it does worse than a rider who picks when to push
+        float mashT = 0, smartT = 0, mashOver = 0, smartOver = 0; int tired = 0, mashCrash = 0, smartCrash = 0;
         for (int seed = 1; seed <= 10; seed++)
         {
             var m = new RideSim(new RideConfig(), RideSim.Power, seed);
             m.OnEvent = e => { if (e == "tired") tired++; };
             while (!m.Finished && m.T < 400) { m.PushInput = true; m.Step(1f / 60f); }
-            mashT += m.Won ? m.T : 200; mashOver += m.OverSpeed; mashGear += m.GearOk / m.GearN; mashCrash += m.Crashes;
+            mashT += m.Won ? m.T : 200; mashOver += m.OverSpeed; mashCrash += m.Crashes;
             var b2 = new RideSim(new RideConfig(), -1, seed);
             while (!b2.Finished && b2.T < 400) b2.Step(1f / 60f);
-            smartT += b2.Won ? b2.T : 200; smartOver += b2.OverSpeed; smartGear += b2.GearOk / b2.GearN; smartCrash += b2.Crashes;
+            smartT += b2.Won ? b2.T : 200; smartOver += b2.OverSpeed; smartCrash += b2.Crashes;
         }
-        Check(mashT > smartT * 1.2f && tired > 0, "ride: holding Space all the way loses to choosing when to push (avg " + (mashT / 10).ToString("0") + "s vs " + (smartT / 10).ToString("0") + "s, legs gave out " + (tired / 10f).ToString("0.0") + " times a ride, overspeed in bends " + (mashOver / 10).ToString("0") + "s vs " + (smartOver / 10).ToString("0") + "s, right gear " + (mashGear * 10).ToString("0") + "% vs " + (smartGear * 10).ToString("0") + "%, crashes " + mashCrash + " vs " + smartCrash + ")");
+        Check(mashT > smartT * 1.2f && tired > 0, "ride: holding Space all the way loses to choosing when to push (avg " + (mashT / 10).ToString("0") + "s vs " + (smartT / 10).ToString("0") + "s, legs gave out " + (tired / 10f).ToString("0.0") + " times a ride, overspeed in bends " + (mashOver / 10).ToString("0") + "s vs " + (smartOver / 10).ToString("0") + "s, crashes " + mashCrash + " vs " + smartCrash + ")");
         var kinds = new System.Collections.Generic.HashSet<HazardKind>();
         foreach (var h in new RideSim(new RideConfig(), -1, 4).Hazards) kinds.Add(h.Kind);
-        Check(kinds.Count == 8, "ride: every kind of course feature and surprise appears on one ride (" + kinds.Count + " kinds)");
+        Check(kinds.Count == 9, "ride: every kind of course feature and surprise appears on one ride (" + kinds.Count + " kinds)");
         Tricks();
         var a = new RideSim(new RideConfig(), -1, 9); var b = new RideSim(new RideConfig(), -1, 9);
         for (int i = 0; i < 3000; i++) { a.Step(1f / 60f); b.Step(1f / 60f); }
@@ -285,7 +297,7 @@ static class Program
         {
             var nr = r.Next();
             float want = nr != null && nr.Kind == HazardKind.Ramp && nr.S - r.S < 160 ? 36 : Math.Min(r.SafeAhead, r.SafeSpeed(r.S)) - 3;
-            r.PushInput = r.Speed < want && (r.Stamina > 0.3f || (r.Pushing && r.Stamina > 0.05f)) && !(r.Gear != r.IdealGear(r.SlopeAt(r.S)) && r.ChainOn);
+            r.PushInput = r.Speed < want && (r.Stamina > 0.3f || (r.Pushing && r.Stamina > 0.05f));
             if (doTricks && r.TrickPhase == 1 && r.AirDur - r.AirT > 0.4f) r.TrickPress(r.TrickKey[RideSim.Power]);
             if (doTricks && r.TrickPhase == 2 && r.LandMarker > 0.5f) r.TrickLand();
             r.Step(1f / 60f);

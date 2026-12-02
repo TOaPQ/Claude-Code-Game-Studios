@@ -23,15 +23,15 @@ namespace PartyTrio.TteRiding
         const float Step = 6f, ChunkLen = 120f;   // course built in 3 m slabs, grouped in 60 m chunks that are hidden when far away
         const float FixedDt = 1f / 60f;
 
-        static readonly string[] RoleName = { "조향", "동력", "정비" };
+        static readonly string[] RoleName = { "조향", "동력", "균형" };
         static readonly string[] RoleHex = { "#ff5d73", "#ffc145", "#4de0c1" };
         static readonly string[] RiderModels = { "rider", "rider_b", "rider_c" };
         static readonly string[] TreeModels = { "tree", "tree_pine", "tree_fat" };
         static readonly string[] RoleDesc =
         {
             "← → 핸들. 뱅크 커브는 바깥 벽을 타고, 바위 정원은 빈 줄로, 외나무 다리는 가운데로. 점프대에 줄을 맞추고 쓰러진 나무와 사슴을 피합니다.",
-            "Space를 꾹 누르면 힘껏 밟아 빨라지지만 다리가 닳습니다. 오르막과 직선에 힘을 쓰고, 급커브와 정비가 기어를 바꿀 때는 힘을 빼세요.",
-            "↑ ↓ 기어(오르막 1단, 평지 2단, 내리막 3단). Space로 체인에 기름. 마르면 체인이 빠지니 Space 연타.",
+            "Space를 꾹 누르면 힘껏 밟아 빨라지지만 다리가 닳습니다. 오르막과 직선에 힘을 쓰고, 급커브 앞에서는 힘을 빼고, 둔덕은 내려갈 때만 밟으세요.",
+            "맨 뒷자리. ↑ ↓ 체중을 앞뒤로(오르막은 앞, 바위·드롭·급경사는 뒤). Space로 다 같이 자전거를 들어 통나무와 바위를 넘고, 점프대 끝에서 누르면 더 높이 뜹니다.",
         };
 
         Phase phase = Phase.Setup;
@@ -46,7 +46,9 @@ namespace PartyTrio.TteRiding
         readonly List<Transform> wheels = new List<Transform>();
         readonly List<GameObject> marks = new List<GameObject>();
         readonly List<Transform> hazT = new List<Transform>();
-        float flipShown;
+        float flipShown, leanShown;
+        readonly List<Transform> riders = new List<Transform>();
+        readonly List<float> riderZ = new List<float>();
         readonly List<Transform> hazShadow = new List<Transform>();
         Vector3 camPos;
         readonly List<Transform> chunks = new List<Transform>();
@@ -114,7 +116,7 @@ namespace PartyTrio.TteRiding
         void Begin()
         {
             ClearWorld();
-            cranks.Clear(); wheels.Clear(); marks.Clear(); hazT.Clear(); hazShadow.Clear(); chunks.Clear(); dropAt.Clear();
+            cranks.Clear(); wheels.Clear(); riders.Clear(); riderZ.Clear(); marks.Clear(); hazT.Clear(); hazShadow.Clear(); chunks.Clear(); dropAt.Clear();
             sim = new RideSim(new RideConfig(), role, Random.Range(1, 99999));
             sim.OnEvent = OnSimEvent;
             foreach (var h in sim.Hazards) if (h.Kind == HazardKind.Drop) dropAt.Add(h.S);
@@ -130,8 +132,8 @@ namespace PartyTrio.TteRiding
         void OnSimEvent(string e)
         {
             if (e == "crash") { shake = 0.7f; Sfx.Beep(90, 0.4f, 0.45f); }
-            else if (e == "gear") Sfx.Beep(520, 0.04f, 0.15f);
-            else if (e == "oil") Sfx.Beep(380, 0.05f, 0.12f);
+            else if (e == "lean") Sfx.Beep(520, 0.04f, 0.15f);
+            else if (e == "hop") Sfx.Beep(660, 0.06f, 0.18f);
             else if (e == "tired") Sfx.Beep(200, 0.3f, 0.25f);
             else if (e == "jump") { Sfx.Beep(520, 0.1f, 0.3f); Sfx.Beep(780, 0.15f, 0.3f); }
             else if (e == "drop") Sfx.Beep(420, 0.12f, 0.25f);
@@ -143,9 +145,7 @@ namespace PartyTrio.TteRiding
             else if (e == "bump") { Sfx.Beep(150, 0.08f, 0.25f); shake = Mathf.Max(shake, 0.35f); }
             else if (e == "splash") { Sfx.Beep(300, 0.2f, 0.2f); shake = Mathf.Max(shake, 0.2f); }
             else if (e == "section") Sfx.Beep(700, 0.06f, 0.15f);
-            else if (e == "chain") Sfx.Beep(140, 0.25f, 0.3f);
             else if (e == "boost") Sfx.Beep(1320, 0.2f, 0.25f);
-            else if (e == "fixed") Sfx.Beep(990, 0.12f, 0.25f);
             else if (e == "dodge") Sfx.Beep(1180, 0.05f, 0.12f);
         }
 
@@ -387,6 +387,17 @@ namespace PartyTrio.TteRiding
                         Models.Spawn(t, "rock", new Vector3(rw / 2 + 1.5f, 0, 1), Color.white, 90f);
                         break;
                     }
+                    case HazardKind.Log:
+                    {
+                        // a felled trunk across the whole course, with a yellow chevron board so it reads at speed
+                        float rw = (sim.Cfg.HalfWidth + 14) * 2 * Side;
+                        var lg = Prim.Cyl(t, "log", new Vector3(0, 0.28f, 0), 0.55f, rw / 2, Prim.Hex("#6a4a2e")).transform;
+                        lg.localRotation = Quaternion.Euler(0, 0, 90);
+                        for (int k = -1; k <= 1; k += 2)
+                            Prim.Cyl(t, "ring", new Vector3(k * rw / 2, 0.28f, 0), 0.5f, 0.02f, Prim.Hex("#c8a070")).transform.localRotation = Quaternion.Euler(0, 0, 90);
+                        Prim.Box(t, "mark", new Vector3(0, 0.29f, -0.29f), new Vector3(rw * 0.6f, 0.08f, 0.02f), Prim.Hex("#ffc145"), 1f);
+                        break;
+                    }
                     case HazardKind.Mud:
                         Prim.Cyl(t, "mud", new Vector3(0, 0.03f, 0), 1f, 0.04f, Prim.Hex("#3b2a1c")).transform.localScale = new Vector3(h.W * 2 * Side, 0.04f, h.Len * 2 * Fwd);
                         Prim.Cyl(t, "mudShine", new Vector3(0.3f, 0.05f, 0.4f), 1f, 0.02f, Prim.Hex("#5b4636"), 0.2f).transform.localScale = new Vector3(h.W * Side, 0.02f, h.Len * Fwd);
@@ -419,7 +430,9 @@ namespace PartyTrio.TteRiding
             {
                 float z = 1.15f - i * 1.15f;
                 Color c = Prim.Hex(RoleHex[i]);
-                bool riderModel = bikeModel && Models.Spawn(bike, RiderModels[i], new Vector3(0, 1.03f, z - 0.1f), c, 0f, 0.3f) != null;
+                var rm = bikeModel ? Models.Spawn(bike, RiderModels[i], new Vector3(0, 1.03f, z - 0.1f), c, 0f, 0.3f) : null;
+                bool riderModel = rm != null;
+                if (riderModel) { riders.Add(rm.transform); riderZ.Add(z - 0.1f); }
                 if (!riderModel)
                 {
                     var body = Prim.Capsule(bike, "rider" + i, new Vector3(0, 1.5f, z), 0.5f, 1.0f, c, 0.35f).transform;
@@ -466,11 +479,11 @@ namespace PartyTrio.TteRiding
                         if (Keys.Down(KeyCode.RightArrow) || Keys.Down(KeyCode.D)) sim.TrickPress(3);
                         if (Keys.Down(KeyCode.Space)) sim.TrickLand();
                     }
-                    else if (sim.Role == RideSim.Mech)
+                    else if (sim.Role == RideSim.Balance)
                     {
-                        if (Keys.Down(KeyCode.UpArrow) || Keys.Down(KeyCode.W)) sim.Shift(1);
-                        if (Keys.Down(KeyCode.DownArrow) || Keys.Down(KeyCode.S)) sim.Shift(-1);
-                        if (Keys.Down(KeyCode.Space)) sim.MashChain();
+                        if (Keys.Down(KeyCode.UpArrow) || Keys.Down(KeyCode.W)) sim.LeanTo(1);
+                        if (Keys.Down(KeyCode.DownArrow) || Keys.Down(KeyCode.S)) sim.LeanTo(-1);
+                        if (Keys.Down(KeyCode.Space)) sim.Hop();
                     }
                     sim.SteerInput = Mathf.Clamp(Keys.Axis(KeyCode.LeftArrow, KeyCode.RightArrow) + Keys.Axis(KeyCode.A, KeyCode.D), -1, 1);
                     acc += Mathf.Min(0.05f, Time.deltaTime);
@@ -549,13 +562,16 @@ namespace PartyTrio.TteRiding
                 else air = DropH * (1 - u * u) + 2f * u * (1 - u);
             }
             else if (flipShown != 0) { flipShown = 0; shake = Mathf.Max(shake, 0.35f); }
+            if (sim.HopT > 0) air += 0.7f * Mathf.Sin(Mathf.PI * (1 - sim.HopT / sim.Cfg.HopTime));
             bike.position = p + Vector3.up * air;
+            // the riders' weight: everyone shifts forward or back on the saddle
+            leanShown = Mathf.MoveTowards(leanShown, sim.Lean, 6f * Time.deltaTime);
+            foreach (var rd in riders) { rd.localPosition = new Vector3(0, rd.localPosition.y, riderZ[riders.IndexOf(rd)] + leanShown * 0.28f); rd.localRotation = Quaternion.Euler(leanShown * 14f, 0, 0); }
             bike.rotation = Quaternion.LookRotation(fwd) * Quaternion.Euler(-flipShown, 0, sim.AirT > 0 ? 0 : roll);
             float dt = paused || phase != Phase.Play ? 0 : Time.deltaTime;
             wheelSpin += sim.Speed * Fwd / 0.38f * Mathf.Rad2Deg * dt;
             foreach (var w in wheels) w.localRotation = Quaternion.Euler(wheelSpin, 0, wheelModel ? 0 : 90);
-            // cranks turn with the pedal beat, and stop when the chain is off
-            float crank = sim.ChainOn ? sim.BeatT / sim.BeatPeriod() * 360f : 0;
+            float crank = sim.BeatT / sim.BeatPeriod() * 360f;
             foreach (var c in cranks) c.localRotation = Quaternion.Euler(crank, 0, 0);
             for (int i = 0; i < 3; i++) marks[i].SetActive(i == sim.Role);
             trail.gameObject.SetActive(sim.Boost);
@@ -617,7 +633,7 @@ namespace PartyTrio.TteRiding
             float y0 = Hud.H - 124;
             Hud.Card(10, y0, w - 20, 100, Hud.Panel);
             Hud.Rect(18, y0 + 14, 5, 72, col);
-            int slope = sim.SlopeAt(sim.S), ideal = sim.IdealGear(slope);
+            int slope = sim.SlopeAt(sim.S), ideal = sim.IdealLean(sim.S + 25);
             string slopeName = slope > 0 ? "오르막" : slope < 0 ? "내리막" : "평지";
             string todo = "";
             float px = w - 440;
@@ -646,7 +662,6 @@ namespace PartyTrio.TteRiding
             }
             if (r == RideSim.Power)
             {
-                bool gearWait = sim.Gear != ideal && sim.ChainOn;
                 bool bendSoon = sim.Speed > sim.SafeAhead + 2 && sim.SafeAt < 70;
                 float rp = sim.RollerPhase(sim.S);
                 var nx = sim.Next();
@@ -654,7 +669,6 @@ namespace PartyTrio.TteRiding
                 todo = sim.Tired > 0 ? "다리가 풀렸다. 회복 중..."
                     : rp >= 0 ? (rp < 0.5f ? "둔덕 오르막: 힘 빼기!" : "둔덕 내리막: 꾹 밟기!")
                     : needSpeed && sim.Speed < (nx.Kind == HazardKind.Ramp ? cfg.RampMin : cfg.DropMin) + 3 ? (nx.Kind == HazardKind.Ramp ? "점프대 앞! 속도 올리기" : "드롭 앞! 속도 올리기")
-                    : gearWait ? "정비가 기어를 바꾼다! 잠깐 힘 빼기"
                     : bendSoon ? "급커브 앞! 힘 빼기 (브레이크 없음)"
                     : sim.Stamina < 0.25f ? "다리가 무겁다. 힘 빼고 회복"
                     : slope > 0 ? "오르막. Space 꾹 눌러 밀기"
@@ -673,29 +687,32 @@ namespace PartyTrio.TteRiding
                 Hud.Rect(px, y0 + 70, 360 * sim.Stamina, 10, sim.Tired > 0 ? Hud.Bad : sim.Stamina < 0.25f ? Hud.Warn : Hud.Good);
                 if (sim.Pushing) Hud.Text("힘주는 중", px + 364, y0 + 36, 66, 20, 12, col, TextAnchor.MiddleLeft, true);   // beside the bar: above it, it collided with the 커브 안전 label
             }
-            if (r == RideSim.Mech)
+            if (r == RideSim.Balance)
             {
-                todo = !sim.ChainOn ? "체인 빠짐! Space 연타 (" + sim.ChainMash + "/" + cfg.ChainMashNeeded + ")"
-                    : sim.Gear != ideal && sim.Pushing && sim.PowerLevel >= cfg.ShiftLoad ? "동력이 힘주는 중! 풀면 기어 바꾸기"
-                    : sim.Gear != ideal ? (ideal > sim.Gear ? "↑ 기어 올리기" : "↓ 기어 내리기")
-                    : sim.Oil < cfg.OilLow ? "체인이 말랐다! Space로 기름" : sim.Oil < 0.55f ? "기름이 줄고 있다. Space" : "기어 맞음. 다음 경사와 기름 보기";
-                int ns;
-                float toNext = sim.NextSlopeChange(sim.S, out ns);
-                string nextName = ns > 0 ? "오르막" : ns < 0 ? "내리막" : "평지";
-                Hud.Text("지금 " + slopeName + "  ·  " + (toNext > 0 ? Mathf.CeilToInt(toNext * Fwd) + "m 앞 " + nextName : "끝까지 그대로"), px, y0 + 6, 400, 24, 16,
-                    slope > 0 ? Hud.Bad : slope < 0 ? Prim.Hex("#7aa2ff") : Hud.Ink, TextAnchor.MiddleLeft, true);
-                for (int g = 1; g <= 3; g++)
+                string[] leanName = { "뒤로", "가운데", "앞으로" };
+                var nx = sim.Next();
+                bool hopSoon = nx != null && (nx.Kind == HazardKind.Log || nx.Kind == HazardKind.Ramp || nx.Kind == HazardKind.Stone && Mathf.Abs(nx.D - sim.D) < nx.W + 12) && nx.S - sim.S < 70;
+                todo = sim.Lean != ideal ? (ideal > sim.Lean ? "↑ 체중 앞으로" : "↓ 체중 뒤로") + " (" + (ideal > 0 ? "오르막" : ideal < 0 ? "급경사·바위·드롭" : "평지·커브") + ")"
+                    : hopSoon ? (nx.Kind == HazardKind.Ramp ? "점프대 끝에서 Space! 팝" : nx.Kind == HazardKind.Log ? "통나무! 바로 앞에서 Space" : "바위가 길에! Space로 넘기")
+                    : "자세 좋음. 앞의 통나무와 바위 보기";
+                Hud.Text("체중", px - 40, y0 + 44, 36, 20, 12, Hud.Dim, TextAnchor.MiddleRight);
+                for (int g = -1; g <= 1; g++)
                 {
-                    Hud.Card(px + (g - 1) * 70, y0 + 36, 60, 34, g == sim.Gear ? col : dark, false);
-                    Hud.Text(g + "단", px + (g - 1) * 70, y0 + 36, 60, 34, 17, g == sim.Gear ? Color.black : Hud.Dim, TextAnchor.MiddleCenter, true);
+                    bool on = g == sim.Lean, want = g == ideal;
+                    Hud.Card(px + (g + 1) * 92, y0 + 36, 84, 34, on ? col : dark, want);
+                    Hud.Text(leanName[g + 1], px + (g + 1) * 92, y0 + 36, 84, 34, 16, on ? Color.black : Hud.Dim, TextAnchor.MiddleCenter, true);
                 }
-                Hud.Text("오르막 1단 · 평지 2단 · 내리막 3단", px + 215, y0 + 40, 220, 24, 12, Hud.Dim);
-                Hud.Text("체인 기름", px - 70, y0 + 72, 64, 20, 12, Hud.Dim, TextAnchor.MiddleRight);
-                Hud.Rect(px, y0 + 78, 340, 8, dark);
-                Hud.Rect(px, y0 + 78, 340 * sim.Oil, 8, sim.Oil < cfg.OilLow ? Hud.Bad : sim.Oil < 0.55f ? Hud.Warn : col);
+                Hud.Text("테두리 = 지금 맞는 자세", px + 284, y0 + 40, 150, 24, 12, Hud.Dim);
+                // hop: ready or cooling, and how far the next thing to jump is
+                bool ready = sim.HopT <= 0 && sim.hopCool <= 0;
+                Hud.Text("점프", px - 40, y0 + 76, 36, 20, 12, Hud.Dim, TextAnchor.MiddleRight);
+                Hud.Card(px, y0 + 74, 84, 22, ready ? Hud.Good : dark, false);
+                Hud.Text(sim.HopT > 0 ? "점프 중" : ready ? "Space 가능" : "잠깐", px, y0 + 74, 84, 22, 12, ready ? Color.black : Hud.Dim, TextAnchor.MiddleCenter, true);
+                if (nx != null && (nx.Kind == HazardKind.Log || nx.Kind == HazardKind.Ramp || nx.Kind == HazardKind.Stone) && nx.S - sim.S < 120)
+                    Hud.Text(RideSim.HazardName(nx.Kind) + "까지 " + Mathf.RoundToInt((nx.S - sim.S) * Fwd) + "m", px + 96, y0 + 74, 200, 22, 14, Hud.Ink, TextAnchor.MiddleLeft, true);
             }
             Hud.Text("내 자리: " + RoleName[r] + "  ·  지금 할 일", 36, y0 + 8, 400, 20, 13, Hud.Dim);
-            if (sim.AirT > 0) todo = "공중! 가운데 패널의 키, 다음은 착지 Space";   // gear and oil are locked in the air
+            if (sim.AirT > 0 && sim.TrickAir) todo = "공중! 가운데 패널의 키, 다음은 착지 Space";
             Hud.Text(todo, 36, y0 + 30, px - 60, 36, 24, Hud.Ink, TextAnchor.MiddleLeft, true);
             Hud.Text("속도 " + Mathf.RoundToInt(sim.Speed * RideSim.KmH) + " km/h   ·   1~3 자리 바꾸기   ·   P 일시정지   ·   R 다시", 36, y0 + 72, 600, 20, 12, Hud.Dim);
             // the next surprise, as soon as it can be seen: what it is and how far
@@ -715,7 +732,7 @@ namespace PartyTrio.TteRiding
             }
             if (sim.Boost) Hud.Text("셋이 딱 맞는 중  가속!", 0, 184, w, 30, 19, Prim.Hex("#7df9ff"), TextAnchor.MiddleCenter, true);
             DrawSpeedLines();
-            if (sim.AirT > 0) DrawTrick();
+            if (sim.AirT > 0 && sim.TrickAir) DrawTrick();
             if (paused) Hud.Text("일시정지 (P로 계속)", 0, 320, w, 60, 40, Hud.Ink, TextAnchor.MiddleCenter, true);
             if (phase == Phase.End)
             {
@@ -724,7 +741,7 @@ namespace PartyTrio.TteRiding
                 {
                     "피함 " + sim.Dodged + ", 충돌 " + sim.Crashes + ", 바위 " + sim.Stones + ", 다리 추락 " + sim.BridgeFalls + ", 길 밖 " + sim.OffRoad.ToString("0.0") + "초",
                     "평균 힘 " + Mathf.RoundToInt(sim.PowerSum / Mathf.Max(sim.PowerN, 1) * 100) + "%, 둔덕 펌핑 " + sim.PumpsGood + "번",
-                    "기어 맞춘 시간 " + Mathf.RoundToInt(sim.GearOk / Mathf.Max(sim.GearN, 1) * 100) + "%, 체인 빠진 채 " + sim.ChainOffTime.ToString("0.0") + "초",
+                    "자세 맞춘 시간 " + Mathf.RoundToInt(sim.LeanOk / Mathf.Max(sim.LeanN, 1) * 100) + "%, 넘은 장애물 " + sim.Cleared + ", 통나무 걸림 " + sim.LogHits + ", 팝 " + sim.Pops,
                 };
                 var rows = new List<string> { "자리 · 누가 · 기록 · 성적" };
                 for (int i = 0; i < 3; i++) rows.Add(RoleName[i] + " · " + (i == sim.Role ? "나" : "컴퓨터") + " · " + det[i] + " · " + Grade(sc[i]));

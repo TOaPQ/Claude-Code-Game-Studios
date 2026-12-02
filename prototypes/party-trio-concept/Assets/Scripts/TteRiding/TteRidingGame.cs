@@ -19,7 +19,7 @@ namespace PartyTrio.TteRiding
         const float Side = 1f / 20f;    // lateral units to metres
         const float Curve = 0.19f;      // how strongly the course centre line bends on screen (scaled with Fwd so bends keep their angle)
         const float SlopeGrade = 0.08f;      // metres of height per metre on a slope
-        const float DropH = 2.4f, RollerH = 1.6f, BankTan = 0.45f;
+        const float DropH = 2.4f, RollerH = 2.2f, BankTan = 0.45f;
         const float Step = 6f, ChunkLen = 120f;   // course built in 3 m slabs, grouped in 60 m chunks that are hidden when far away
         const float FixedDt = 1f / 60f;
 
@@ -250,7 +250,7 @@ namespace PartyTrio.TteRiding
             {
                 var sec = sim.Sections[i];
                 var root = ChunkFor(sec.S);
-                float d = sim.WidthAt(sec.S + 1) + 34;
+                float d = sim.Cfg.HalfWidth + 90;   // posts well outside the camera's widest line
                 Color c = Prim.Hex(SectionHex[(int)sec.Kind % SectionHex.Length]);
                 Vector3 l = Pos(sec.S, -d), r = Pos(sec.S, d);
                 float ah = 7f + Mathf.Max(0, Mathf.Max(l.y, r.y) - Mathf.Min(l.y, r.y));   // above the high side of a berm too

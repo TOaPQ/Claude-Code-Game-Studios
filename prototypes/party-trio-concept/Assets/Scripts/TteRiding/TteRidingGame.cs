@@ -460,7 +460,7 @@ namespace PartyTrio.TteRiding
                 Hud.Text("다리", px - 40, y0 + 66, 36, 20, 12, Hud.Dim, TextAnchor.MiddleRight);
                 Hud.Rect(px, y0 + 70, 360, 10, dark);
                 Hud.Rect(px, y0 + 70, 360 * sim.Stamina, 10, sim.Tired > 0 ? Hud.Bad : sim.Stamina < 0.25f ? Hud.Warn : Hud.Good);
-                if (sim.Pushing) Hud.Text("힘주는 중", px + 260, y0 + 12, 100, 20, 13, col, TextAnchor.MiddleRight, true);
+                if (sim.Pushing) Hud.Text("힘주는 중", px + 364, y0 + 36, 66, 20, 12, col, TextAnchor.MiddleLeft, true);   // beside the bar: above it, it collided with the 커브 안전 label
             }
             if (r == RideSim.Mech)
             {
@@ -509,7 +509,7 @@ namespace PartyTrio.TteRiding
                 string[] det =
                 {
                     "피함 " + sim.Dodged + ", 충돌 " + sim.Crashes + ", 막다른 길 " + sim.WrongWay + ", 길 밖 " + sim.OffRoad.ToString("0.0") + "초",
-                    "평균 박자 힘 " + Mathf.RoundToInt(sim.PowerSum / Mathf.Max(sim.PowerN, 1) * 100) + "%",
+                    "평균 힘 " + Mathf.RoundToInt(sim.PowerSum / Mathf.Max(sim.PowerN, 1) * 100) + "%",
                     "기어 맞춘 시간 " + Mathf.RoundToInt(sim.GearOk / Mathf.Max(sim.GearN, 1) * 100) + "%, 체인 빠진 채 " + sim.ChainOffTime.ToString("0.0") + "초",
                 };
                 var rows = new List<string> { "자리 · 누가 · 기록 · 성적" };

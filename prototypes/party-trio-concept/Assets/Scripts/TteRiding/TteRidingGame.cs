@@ -28,7 +28,7 @@ namespace PartyTrio.TteRiding
         static readonly string[] RoleDesc =
         {
             "← → 핸들. 산길에 낙석, 사슴, 쓰러진 나무, 갈림길이 갑자기 나옵니다. 브레이크가 없으니 핸들로 피합니다.",
-            "박자에 맞춰 Space. 오르막은 매 박자, 평지는 힘이 빠질 때만, 내리막은 쉬어도 됩니다.",
+            "Space를 꾹 누르면 힘껏 밟아 빨라지지만 다리가 닳습니다. 오르막과 직선에 힘을 쓰고, 급커브와 정비가 기어를 바꿀 때는 힘을 빼세요.",
             "↑ ↓ 기어(오르막 1단, 평지 2단, 내리막 3단). Space로 체인에 기름. 마르면 체인이 빠지니 Space 연타.",
         };
 
@@ -91,6 +91,7 @@ namespace PartyTrio.TteRiding
             else if (e == "beat-bad") Sfx.Beep(180, 0.1f, 0.2f);
             else if (e == "gear") Sfx.Beep(520, 0.04f, 0.15f);
             else if (e == "oil") Sfx.Beep(380, 0.05f, 0.12f);
+            else if (e == "tired") Sfx.Beep(200, 0.3f, 0.25f);
             else if (e == "chain") Sfx.Beep(140, 0.25f, 0.3f);
             else if (e == "boost") Sfx.Beep(1320, 0.2f, 0.25f);
             else if (e == "fixed") Sfx.Beep(990, 0.12f, 0.25f);
@@ -293,7 +294,7 @@ namespace PartyTrio.TteRiding
                     if (Keys.Down(KeyCode.Alpha1 + i)) { role = i; sim.SwitchRole(i); }
                 if (!paused)
                 {
-                    if (sim.Role == RideSim.Power && Keys.Down(KeyCode.Space)) sim.Pedal();
+                    sim.PushInput = sim.Role == RideSim.Power && Keys.Held(KeyCode.Space);
                     if (sim.Role == RideSim.Mech)
                     {
                         if (Keys.Down(KeyCode.UpArrow) || Keys.Down(KeyCode.W)) sim.Shift(1);
@@ -439,21 +440,32 @@ namespace PartyTrio.TteRiding
             }
             if (r == RideSim.Power)
             {
-                todo = slope < 0 ? (sim.PowerLevel < 0.5f ? "힘이 빠졌다. 박자에 Space" : "내리막. 쉬어도 굴러간다")
-                    : slope > 0 ? "오르막! 매 박자 Space" : sim.PowerLevel < 0.8f ? "힘이 빠진다. 박자에 Space" : "평지. 힘이 빠질 때만 밟기";
-                Hud.Rect(px, y0 + 36, 360, 22, dark);
-                Hud.Rect(px + 180 - 45, y0 + 36, 90, 22, new Color(1f, 0.76f, 0.27f, 0.35f));
-                Hud.Rect(px + 180 - 22, y0 + 36, 44, 22, Hud.Warn);
-                float mx = px + Mathf.Repeat(sim.BeatPhase() + 0.5f, 1f) * 360;
-                Hud.Rect(mx - 3, y0 + 30, 6, 34, Color.white);
-                if (sim.BeatFx > 0) Hud.Text(sim.BeatWord, px, y0 + 4, 200, 26, 19, sim.BeatWord == "어긋남" ? Hud.Bad : Hud.Good, TextAnchor.MiddleLeft, true);
-                Hud.Text("힘", px - 40, y0 + 64, 36, 20, 12, Hud.Dim, TextAnchor.MiddleRight);
-                Hud.Rect(px, y0 + 70, 360, 8, dark);
-                Hud.Rect(px, y0 + 70, 360 * sim.PowerLevel, 8, sim.PowerLevel < 0.5f ? Hud.Bad : col);
+                bool gearWait = sim.Gear != ideal && sim.ChainOn;
+                bool bendSoon = sim.Speed > sim.SafeAhead + 2 && sim.SafeAt < 70;
+                todo = sim.Tired > 0 ? "다리가 풀렸다. 회복 중..."
+                    : gearWait ? "정비가 기어를 바꾼다! 잠깐 힘 빼기"
+                    : bendSoon ? "급커브 앞! 힘 빼기 (브레이크 없음)"
+                    : sim.Stamina < 0.25f ? "다리가 무겁다. 힘 빼고 회복"
+                    : slope > 0 ? "오르막. Space 꾹 눌러 밀기"
+                    : slope < 0 ? "내리막. 힘 빼고 다리 회복"
+                    : "직선. Space 꾹 눌러 속도 올리기";
+                // speed against the safe speed of the tightest bend ahead: the gap is the decision
+                const float top = 56f;
+                Hud.Text("속도", px - 40, y0 + 36, 36, 20, 12, Hud.Dim, TextAnchor.MiddleRight);
+                Hud.Rect(px, y0 + 38, 360, 16, dark);
+                Hud.Rect(px, y0 + 38, 360 * Mathf.Clamp01(sim.Speed / top), 16, sim.Speed > sim.SafeAhead ? Hud.Bad : sim.Pushing ? col : Hud.Dim);
+                float sx = px + 360 * Mathf.Clamp01(sim.SafeAhead / top);
+                Hud.Rect(sx - 1, y0 + 32, 3, 28, Hud.Ink);
+                Hud.Text("커브 안전 " + Mathf.RoundToInt(sim.SafeAhead * 1.2f), sx - 60, y0 + 12, 120, 20, 12, Hud.Ink, TextAnchor.MiddleCenter);
+                Hud.Text("다리", px - 40, y0 + 66, 36, 20, 12, Hud.Dim, TextAnchor.MiddleRight);
+                Hud.Rect(px, y0 + 70, 360, 10, dark);
+                Hud.Rect(px, y0 + 70, 360 * sim.Stamina, 10, sim.Tired > 0 ? Hud.Bad : sim.Stamina < 0.25f ? Hud.Warn : Hud.Good);
+                if (sim.Pushing) Hud.Text("힘주는 중", px + 260, y0 + 12, 100, 20, 13, col, TextAnchor.MiddleRight, true);
             }
             if (r == RideSim.Mech)
             {
                 todo = !sim.ChainOn ? "체인 빠짐! Space 연타 (" + sim.ChainMash + "/" + cfg.ChainMashNeeded + ")"
+                    : sim.Gear != ideal && sim.Pushing && sim.PowerLevel >= cfg.ShiftLoad ? "동력이 힘주는 중! 풀면 기어 바꾸기"
                     : sim.Gear != ideal ? (ideal > sim.Gear ? "↑ 기어 올리기" : "↓ 기어 내리기")
                     : sim.Oil < cfg.OilLow ? "체인이 말랐다! Space로 기름" : sim.Oil < 0.55f ? "기름이 줄고 있다. Space" : "기어 맞음. 다음 경사와 기름 보기";
                 float nextS = (Mathf.Floor(sim.S / cfg.SlopePiece) + 1) * cfg.SlopePiece;

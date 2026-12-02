@@ -21,16 +21,22 @@ namespace PartyTrio.TteRiding
         public float DeadEndTime = 4f;
         /// <summary>0..1, how well the computer riders do their job.</summary>
         public float BotSkill = 0.8f;
-        /// <summary>Seconds between pedal beats on flat road and on a climb.</summary>
+        /// <summary>Crank turn time for the picture only.</summary>
         public float Beat = 0.62f, BeatUp = 0.5f;
+        /// <summary>동력: how fast power builds while Space is held, and the power the legs settle to when not pushing.</summary>
+        public float PushRate = 0.75f, Cruise = 0.45f;
+        /// <summary>동력: stamina used per second of pushing (more uphill), won back per second of easy pedalling (more downhill), and seconds the legs give out at zero.</summary>
+        public float StaminaUse = 0.22f, StaminaBack = 0.12f, TiredTime = 3.5f;
+        /// <summary>Safe speed through a bend: SafeBase minus SafeDrop for each unit of bend. Faster than that, the bend throws the bike out much harder.</summary>
+        public float SafeBase = 50f, SafeDrop = 8f, OverPush = 3.5f;
+        /// <summary>Shifting gear while power is above this and pushing throws the chain.</summary>
+        public float ShiftLoad = 0.7f;
         /// <summary>Road is cut into pieces of this length, each flat, up or down.</summary>
         public float SlopePiece = 170f;
-        /// <summary>How fast pedal power fades on a climb, on the flat and downhill (per second). Climbs need every beat; downhill rolls by itself.</summary>
-        public float FadeUp = 0.3f, FadeFlat = 0.09f, FadeDown = 0.02f;
         /// <summary>Chain oil used per second (more on a climb and in mud), what one oil tap adds, and below what the chain grinds.</summary>
         public float OilUse = 0.09f, OilTap = 0.34f, OilLow = 0.35f;
         /// <summary>How hard a bend pushes the bike to its outside. Higher means more steering between surprises.</summary>
-        public float BendPush = 0.75f;
+        public float BendPush = 0.7f;
         public int ChainMashNeeded = 7;
         public float CrashTime = 2.2f;
     }
@@ -70,6 +76,13 @@ namespace PartyTrio.TteRiding
         /// <summary>Seat the person sits in, or -1 when the computer rides every seat.</summary>
         public int Role;
         public float T, S, D, Speed, PowerLevel = 0.3f, Crash, Sync, BeatT, BeatFx, MsgT, SteerNow, Oil = 1f;
+        /// <summary>동력: legs left (0..1), seconds the legs are gone, and whether the rider is pushing hard right now.</summary>
+        public float Stamina = 1f, Tired;
+        public bool Pushing;
+        /// <summary>Person in the power seat holds Space: push hard. Only read when Role is Power.</summary>
+        public bool PushInput;
+        /// <summary>Lowest safe speed over the next stretch of road, and how far ahead that tightest bend is (road units).</summary>
+        public float SafeAhead = 46f, SafeAt;
         public int Hp, Gear = 2, ChainMash;
         public bool ChainOn = true, Boost, Finished, Won;
         public string Msg = "", BeatWord = "", FailWhy = "";
@@ -80,7 +93,8 @@ namespace PartyTrio.TteRiding
 
         // per-seat records for the end report
         public int Crashes, Dodged, WrongWay;
-        public float OffRoad, PowerSum, PowerN, GearOk, GearN, ChainOffTime, DryTime;
+        public float OffRoad, PowerSum, PowerN, GearOk, GearN, ChainOffTime, DryTime, OverSpeed;
+        public int LoadDrops;
 
         /// <summary>Workload per seat: presses or real steering per seat, and how many one-second windows had any.</summary>
         public readonly int[] Actions = new int[3];
@@ -91,7 +105,8 @@ namespace PartyTrio.TteRiding
 
         void Act(int seat) { Actions[seat]++; busyNow[seat] = true; }
 
-        int lastBeat = -1;
+        float botPushHold;
+        bool botPush;
         float botSteerNoise, botGearDelay, botChainFix;
 
         public RideSim(RideConfig cfg, int role, int seed)
@@ -150,21 +165,16 @@ namespace PartyTrio.TteRiding
 
         // ---------- person input ----------
 
-        /// <summary>동력: one pedal push. Timing against the beat decides how much power it adds.</summary>
-        public void Pedal()
-        {
-            if (Role != Power || Crash > 0 || Finished) return;
-            float ph = BeatPhase();
-            PedalAt(Math.Min(ph, 1 - ph));
-        }
+        /// <summary>Safe speed through the bend at road distance s.</summary>
+        public float SafeSpeed(float s) { return Cfg.SafeBase - Math.Abs(RoadDX(s)) * Cfg.SafeDrop; }
 
-        void PedalAt(float off)
+        /// <summary>Gear change while the power rider strains: the chain jumps off.</summary>
+        bool ShiftUnderLoad()
         {
-            Act(Power);
-            if (off < 0.12f) { PowerLevel = Clamp01(PowerLevel + 0.34f); BeatWord = "딱!"; Emit("beat-good"); }
-            else if (off < 0.25f) { PowerLevel = Clamp01(PowerLevel + 0.18f); BeatWord = "좋음"; Emit("beat-good"); }
-            else { PowerLevel = Clamp01(PowerLevel - 0.16f); BeatWord = "어긋남"; Emit("beat-bad"); }
-            BeatFx = 0.35f;
+            if (!Pushing || PowerLevel < Cfg.ShiftLoad) return false;
+            ChainOn = false; ChainMash = 0; LoadDrops++;
+            Say("힘줄 때 기어를 바꿔서 체인이 빠졌다!"); Emit("chain");
+            return true;
         }
 
         /// <summary>정비: shift one gear up (+1) or down (-1).</summary>
@@ -172,7 +182,7 @@ namespace PartyTrio.TteRiding
         {
             if (Role != Mech || Crash > 0 || Finished) return;
             int g = Math.Max(1, Math.Min(3, Gear + dir));
-            if (g != Gear) { Gear = g; Act(Mech); Emit("gear"); }
+            if (g != Gear) { Gear = g; Act(Mech); Emit("gear"); ShiftUnderLoad(); }
         }
 
         /// <summary>정비: Space. Puts a dropped chain back on (several taps), otherwise oils the chain.</summary>
@@ -268,28 +278,64 @@ namespace PartyTrio.TteRiding
             if (BeatFx > 0) BeatFx -= dt;
             if (Crash > 0) { Crash -= dt; return; }
 
-            // 동력
-            float P = BeatPeriod();
-            BeatT += dt;
-            float ph = (BeatT % P) / P;
-            int bi = (int)(BeatT / P);
-            // the computer pedals only when the power needs it: every beat uphill, now and then on the flat, hardly downhill
-            if (IsBot(Power) && bi != lastBeat && ph > 0.02f && PowerLevel < (slope < 0 ? 0.5f : 0.86f))
+            // 동력: hold to push hard (fast, but it costs legs), let go to pedal easy (legs come back).
+            // The choices: spend legs on climbs and straights, ease off before tight bends (there is no brake),
+            // and ease off when the mechanic needs to change gear, or the chain jumps.
+            int idealNow = IdealGear(slope);
+            for (float a = 10; a <= 80; a += 10)
             {
-                lastBeat = bi;
-                float r = Rnd();
-                PedalAt(r < skill * 0.75f ? 0.05f : r < skill + 0.12f ? 0.2f : 0.4f);
+                float sv = SafeSpeed(S + a);
+                if (a == 10 || sv < SafeAhead) { SafeAhead = sv; SafeAt = a; }
             }
-            PowerLevel = Clamp01(PowerLevel - (slope > 0 ? Cfg.FadeUp : slope < 0 ? Cfg.FadeDown : Cfg.FadeFlat) * dt);
+            bool push;
+            if (IsBot(Power))
+            {
+                float target = Math.Min(SafeSpeed(S), SafeAhead) - 4 + (1 - skill) * 6;
+                bool wantGear = Gear != idealNow && ChainOn;
+                bool legs = Stamina > 0.3f || (Pushing && Stamina > 0.05f) || (slope > 0 && Stamina > 0.12f);
+                // decide, then stick with it for a moment, like a person would
+                botPushHold -= dt;
+                if (botPushHold <= 0)
+                {
+                    bool want = !wantGear && legs && Speed < (Pushing ? target + 1 : target - 3);
+                    if (want != Pushing) botPushHold = 0.5f;
+                    botPush = want;
+                }
+                if (wantGear || !legs) botPush = false;
+                push = botPush;
+            }
+            else push = PushInput;
+            if (Tired > 0) { Tired -= dt; push = false; }
+            if (push != Pushing && (push || IsBot(Power))) Act(Power);
+            if (push) busyNow[Power] = true;
+            Pushing = push;
+            if (push)
+            {
+                PowerLevel = Clamp01(PowerLevel + Cfg.PushRate * dt);
+                Stamina -= Cfg.StaminaUse * (slope > 0 ? 1.4f : 1f) * dt;
+                if (Stamina <= 0)
+                {
+                    Stamina = 0; Tired = Cfg.TiredTime; Pushing = false;
+                    Say("다리가 풀렸다! 잠깐 못 밟는다"); Emit("tired");
+                }
+            }
+            else
+            {
+                float easy = Tired > 0 ? 0.05f : slope < 0 ? 0.15f : Cfg.Cruise;   // spent legs barely turn the cranks
+                PowerLevel += (easy - PowerLevel) * (1 - MathF.Exp(-dt * (Tired > 0 ? 2f : 0.8f)));
+                Stamina = Math.Min(1f, Stamina + Cfg.StaminaBack * (slope < 0 ? 1.6f : 1f) * dt);
+            }
+            BeatT += dt * (0.6f + PowerLevel);   // crank picture only
 
             // 정비
             int ideal = IdealGear(slope);
             if (IsBot(Mech))
             {
-                if (Gear != ideal)
+                if (Gear != ideal && Pushing && PowerLevel >= Cfg.ShiftLoad && skill > 0.5f) { }   // waits for the power rider to ease off
+                else if (Gear != ideal)
                 {
                     botGearDelay += dt;
-                    if (botGearDelay > 0.5f + (1 - skill) * 2.5f) { Gear += Math.Sign(ideal - Gear); botGearDelay = 0.2f; Act(Mech); Emit("gear"); }
+                    if (botGearDelay > 0.5f + (1 - skill) * 2.5f) { Gear += Math.Sign(ideal - Gear); botGearDelay = 0.2f; Act(Mech); Emit("gear"); ShiftUnderLoad(); }
                 }
                 else botGearDelay = 0;
                 if (!ChainOn)
@@ -303,7 +349,7 @@ namespace PartyTrio.TteRiding
             if (ChainOn)
             {
                 Oil = Math.Max(0, Oil - Cfg.OilUse * (slope > 0 ? 1.5f : 1f) * dt);
-                if (IsBot(Mech) && Oil < 0.45f && Rnd() < dt * (1.5f + skill * 3f)) OilChain();
+                if (IsBot(Mech) && Oil < 0.55f && Rnd() < dt * (1.5f + skill * 3f)) OilChain();
                 if (Oil <= 0) { ChainOn = false; ChainMash = 0; Oil = 0.5f; Say("기름이 말라 체인이 빠졌다!"); Emit("chain"); }
             }
             if (chainAt.Count > 0 && S > chainAt[0])
@@ -349,9 +395,11 @@ namespace PartyTrio.TteRiding
             }
             else steer = Clamp(SteerInput, -1, 1);
             SteerNow = steer;
-            if (Math.Abs(steer) > 0.3f) busyNow[Steer] = true;
+            if (Math.Abs(steer) > 0.2f) busyNow[Steer] = true;
             D += steer * 160 * dt * (0.35f + Speed / 40f);
-            D += RoadDX(S) * Speed * Cfg.BendPush * dt;   // faster means pushed harder to the outside of a bend
+            float over = Math.Max(0, Speed - SafeSpeed(S));
+            if (over > 0) OverSpeed += dt;
+            D += RoadDX(S) * Speed * Cfg.BendPush * (1 + over / Cfg.OverPush) * dt;   // faster means pushed harder to the outside of a bend
             bool off = Math.Abs(D) > Cfg.HalfWidth;
             if (off) OffRoad += dt;
             if (Math.Abs(D) > Cfg.HalfWidth + 35)
@@ -410,7 +458,7 @@ namespace PartyTrio.TteRiding
             return new[]
             {
                 Clamp01(1 - Crashes * 0.2f - WrongWay * 0.15f - OffRoad / t * 2),
-                Clamp01(PowerSum / Math.Max(PowerN, 1) / 0.72f),
+                Clamp01(PowerSum / Math.Max(PowerN, 1) / 0.6f - OverSpeed / t * 2 - LoadDrops * 0.15f),
                 Clamp01(GearOk / Math.Max(GearN, 1) - ChainOffTime / t - DryTime / t),
             };
         }

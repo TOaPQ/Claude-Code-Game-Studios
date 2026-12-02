@@ -19,7 +19,7 @@ namespace PartyTrio.TteRiding
         const float Side = 1f / 20f;    // lateral units to metres
         const float Curve = 0.19f;      // how strongly the course centre line bends on screen (scaled with Fwd so bends keep their angle)
         const float SlopeGrade = 0.08f;      // metres of height per metre on a slope
-        const float DropH = 2.4f, RollerH = 1.2f, BankTan = 0.32f;
+        const float DropH = 2.4f, RollerH = 1.6f, BankTan = 0.45f;
         const float Step = 6f, ChunkLen = 120f;   // course built in 3 m slabs, grouped in 60 m chunks that are hidden when far away
         const float FixedDt = 1f / 60f;
 
@@ -189,7 +189,6 @@ namespace PartyTrio.TteRiding
                 else
                 {
                     Strip(root, "dirt", s, s1, -hw - 8, hw + 8, 0.3f, idx % 3 == 0 ? dirtDark : dirt, Look.Asphalt, 2);
-                    Strip(root, "line", s, s1, -14, 14, 0.3f, Prim.Hex("#4a3324")).transform.position += Vector3.up * 0.02f;
                 }
                 // course tape on short posts both sides, red and white
                 float tapeD = (bridge ? cfg.BridgeHalf + 3 : hw + 12);
@@ -197,7 +196,7 @@ namespace PartyTrio.TteRiding
                 {
                     if (bridge) continue;
                     Vector3 pa = Pos(s, k * tapeD), pb = Pos(s1, k * tapeD);
-                    Prim.Box(root, "stake", pa + Vector3.up * 0.5f, new Vector3(0.07f, 1f, 0.07f), Prim.Hex("#d9dcec"));
+                    if (idx % 2 == 0) Prim.Box(root, "stake", pa + Vector3.up * 0.5f, new Vector3(0.07f, 1f, 0.07f), Prim.Hex("#d9dcec"));
                     Prim.Stretch(Prim.Box(root, "tape", Vector3.zero, Vector3.one, idx % 2 == 0 ? tapeR : tapeW, 0.3f).transform, pa + Vector3.up * 0.9f, pb + Vector3.up * 0.9f, 0.05f);
                 }
                 // what is beside the course: hillside forest, a cliff road, or the crowd at the start and finish
@@ -221,7 +220,7 @@ namespace PartyTrio.TteRiding
                         drop.position += Vector3.down * 14f;
                         continue;
                     }
-                    Strip(root, "ground", s, s1, k < 0 ? -hw - 900 : hw + 8, k < 0 ? -hw - 8 : hw + 900, 0.6f, idx % 2 == 0 ? grass : grass2);
+                    if (idx % 2 == 0 || sim.WidthAt(s - Step) < hw) Strip(root, "ground", s, s1 + Step, k < 0 ? -hw - 900 : hw + 8, k < 0 ? -hw - 8 : hw + 900, 0.6f, idx % 4 == 0 ? grass : grass2);
                     if (crowd)
                     {
                         // spectators two deep behind the tape, facing the course
@@ -237,13 +236,13 @@ namespace PartyTrio.TteRiding
                     // trees close to the tape: they are what makes the speed show
                     if (rng.NextDouble() < 0.7)
                     {
-                        float off = tapeD + 14 + (float)rng.NextDouble() * 70;
+                        float off = tapeD + 24 + (float)rng.NextDouble() * 70;
                         Models.Spawn(root, TreeModels[(idx + k + 3) % TreeModels.Length], Pos(s + (float)rng.NextDouble() * Step, k * off) + Vector3.down * 0.1f, Color.white, (float)rng.NextDouble() * 360f);
                     }
                     if (rng.NextDouble() < 0.35)
                         Models.Spawn(root, "tree_pine", Pos(s, k * (tapeD + 100 + (float)rng.NextDouble() * 160)), Color.white, idx * 47f);
                     if (rng.NextDouble() < 0.12)
-                        Models.Spawn(root, rng.NextDouble() < 0.5 ? "rock" : "stump", Pos(s, k * (tapeD + 6 + (float)rng.NextDouble() * 20)), Color.white, idx * 31f);
+                        Models.Spawn(root, rng.NextDouble() < 0.5 ? "rock" : "stump", Pos(s, k * (tapeD + 26 + (float)rng.NextDouble() * 30)), Color.white, idx * 31f);
                 }
             }
             // each course piece starts under a coloured arch, so you see the pieces flash past
@@ -251,13 +250,15 @@ namespace PartyTrio.TteRiding
             {
                 var sec = sim.Sections[i];
                 var root = ChunkFor(sec.S);
-                float d = sim.WidthAt(sec.S + 1) + 16;
+                float d = sim.WidthAt(sec.S + 1) + 34;
                 Color c = Prim.Hex(SectionHex[(int)sec.Kind % SectionHex.Length]);
                 Vector3 l = Pos(sec.S, -d), r = Pos(sec.S, d);
-                Prim.Box(root, "archL", l + Vector3.up * 2.4f, new Vector3(0.25f, 4.8f, 0.25f), Prim.Hex("#d9dcec"));
-                Prim.Box(root, "archR", r + Vector3.up * 2.4f, new Vector3(0.25f, 4.8f, 0.25f), Prim.Hex("#d9dcec"));
-                var top = Prim.Box(root, "banner", Vector3.zero, Vector3.one, c, 0.7f).transform;
-                Prim.Stretch(top, l + Vector3.up * 4.6f, r + Vector3.up * 4.6f, 0.7f);
+                float ah = 7f + Mathf.Max(0, Mathf.Max(l.y, r.y) - Mathf.Min(l.y, r.y));   // above the high side of a berm too
+                float baseY = Mathf.Min(l.y, r.y);
+                Prim.Box(root, "archL", new Vector3(l.x, baseY + ah / 2, l.z), new Vector3(0.25f, ah, 0.25f), Prim.Hex("#d9dcec"));
+                Prim.Box(root, "archR", new Vector3(r.x, baseY + ah / 2, r.z), new Vector3(0.25f, ah, 0.25f), Prim.Hex("#d9dcec"));
+                var top = Prim.Box(root, "banner", Vector3.zero, Vector3.one, c, 0.5f).transform;
+                Prim.Stretch(top, new Vector3(l.x, baseY + ah - 0.3f, l.z), new Vector3(r.x, baseY + ah - 0.3f, r.z), 0.7f);
                 top.localScale = new Vector3(0.12f, 0.9f, top.localScale.z);
             }
             // A/B split: tape down the middle, an orange A board on the jump side and a blue B board on the rough side
@@ -271,9 +272,10 @@ namespace PartyTrio.TteRiding
                     Prim.Stretch(Prim.Box(root, "tape", Vector3.zero, Vector3.one, ((int)(s / Step)) % 2 == 0 ? tapeR : tapeW, 0.3f).transform, Pos(s, 0) + Vector3.up * 0.9f, Pos(s + Step, 0) + Vector3.up * 0.9f, 0.05f);
                 }
                 var rt = ChunkFor(sec.S + 20);
-                Prim.Box(rt, "boardA", Pos(sec.S + 20, sec.Side * 44) + Vector3.up * 2.6f, new Vector3(1.4f, 1.0f, 0.1f), Prim.Hex("#ff8a3d"), 0.8f);
-                Prim.Box(rt, "boardB", Pos(sec.S + 20, -sec.Side * 44) + Vector3.up * 2.6f, new Vector3(1.4f, 1.0f, 0.1f), Prim.Hex("#39d5ff"), 0.8f);
-                for (int k = -1; k <= 1; k += 2) Prim.Box(rt, "boardPole", Pos(sec.S + 20, k * 44) + Vector3.up * 1.3f, new Vector3(0.1f, 2.6f, 0.1f), Prim.Hex("#8a90ad"));
+                float bd = hw + 26;
+                Prim.Box(rt, "boardA", Pos(sec.S + 10, sec.Side * bd) + Vector3.up * 2.2f, new Vector3(1.2f, 0.9f, 0.1f), Prim.Hex("#ff8a3d"), 0.25f);
+                Prim.Box(rt, "boardB", Pos(sec.S + 10, -sec.Side * bd) + Vector3.up * 2.2f, new Vector3(1.2f, 0.9f, 0.1f), Prim.Hex("#39d5ff"), 0.25f);
+                for (int k = -1; k <= 1; k += 2) Prim.Box(rt, "boardPole", Pos(sec.S + 10, k * bd) + Vector3.up * 1.1f, new Vector3(0.1f, 2.2f, 0.1f), Prim.Hex("#8a90ad"));
             }
             // spectators by the jumps and the drop
             foreach (var h in sim.Hazards)
@@ -301,7 +303,7 @@ namespace PartyTrio.TteRiding
             }
             // start hut and finish gate
             var st = ChunkFor(0);
-            Prim.Box(st, "startDeck", Pos(-20, 0) + Vector3.up * 0.6f, new Vector3((hw + 12) * 2 * Side, 1.2f, 14f), wood);
+            Prim.Box(st, "startHut", Pos(-40, 0) + Vector3.up * 1.6f, new Vector3((hw + 12) * 2 * Side, 3.2f, 3f), wood);
             var fr = ChunkFor(cfg.Length);
             for (int i = 0; i < 10; i++)
                 Prim.Box(fr, "finish", Pos(cfg.Length, (i - 4.5f) * hw * 0.2f) + Vector3.up * 0.04f, new Vector3(hw * 0.2f * Side, 0.05f, 1.2f), i % 2 == 0 ? Color.white : Prim.Hex("#222222"), i % 2 == 0 ? 0.8f : 0f);
@@ -559,10 +561,10 @@ namespace PartyTrio.TteRiding
                     air = 4f * 3.4f * u * (1 - u);
                     flipShown = Mathf.MoveTowards(flipShown, sim.FlipDone * 360f, 540f * Time.deltaTime);
                 }
-                else air = DropH * (1 - u * u) + 2f * u * (1 - u);
+                else air = DropH * Mathf.Pow(1 - u, 1.6f) + 1.2f * u * (1 - u);
             }
             else if (flipShown != 0) { flipShown = 0; shake = Mathf.Max(shake, 0.35f); }
-            if (sim.HopT > 0) air += 0.7f * Mathf.Sin(Mathf.PI * (1 - sim.HopT / sim.Cfg.HopTime));
+            if (sim.HopT > 0) air += 1.1f * Mathf.Sin(Mathf.PI * (1 - sim.HopT / sim.Cfg.HopTime));
             bike.position = p + Vector3.up * air;
             // the riders' weight: everyone shifts forward or back on the saddle
             leanShown = Mathf.MoveTowards(leanShown, sim.Lean, 6f * Time.deltaTime);

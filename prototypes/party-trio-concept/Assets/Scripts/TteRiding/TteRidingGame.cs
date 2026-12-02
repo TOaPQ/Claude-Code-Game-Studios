@@ -529,6 +529,7 @@ namespace PartyTrio.TteRiding
                 Hud.Rect(px, y0 + 78, 340 * sim.Oil, 8, sim.Oil < cfg.OilLow ? Hud.Bad : sim.Oil < 0.55f ? Hud.Warn : col);
             }
             Hud.Text("내 자리: " + RoleName[r] + "  ·  지금 할 일", 36, y0 + 8, 400, 20, 13, Hud.Dim);
+            if (sim.AirT > 0) todo = "공중! 가운데 패널의 키, 다음은 착지 Space";   // gear and oil are locked in the air
             Hud.Text(todo, 36, y0 + 30, px - 60, 36, 24, Hud.Ink, TextAnchor.MiddleLeft, true);
             Hud.Text("속도 " + Mathf.RoundToInt(sim.Speed * 1.2f) + " km/h   ·   1~3 자리 바꾸기   ·   P 일시정지   ·   R 다시", 36, y0 + 72, 600, 20, 12, Hud.Dim);
             // the next surprise, as soon as it can be seen: what it is and how far
@@ -563,6 +564,7 @@ namespace PartyTrio.TteRiding
                 for (int i = 0; i < 3; i++) rows.Add(RoleName[i] + " · " + (i == sim.Role ? "나" : "컴퓨터") + " · " + det[i] + " · " + Grade(sc[i]));
                 string sub = sim.Won
                     ? "걸린 시간 " + sim.T.ToString("0.0") + "초, 남은 자전거 상태 " + sim.Hp + "/" + cfg.Hp
+                      + ", 점프 " + sim.Jumps + "번 (완벽 " + sim.Perfects + ", 놓침 " + sim.MissedRamps + ")"
                     : sim.FailWhy + " (진행 " + Mathf.RoundToInt(sim.S / cfg.Length * 100) + "%)";
                 int res = EndPanel(sim.Won ? "도착!" : "도착 실패", sub, rows.ToArray(), sim.Won ? Hud.Good : Hud.Bad);
                 if (res == 1) Begin();

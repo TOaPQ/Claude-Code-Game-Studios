@@ -353,7 +353,7 @@ namespace PartyTrio.ChainDelivery
                 // rope to this drone's corner of the tray: grey while slack, bright once it carries weight
                 Vector3 corner = U(sim.Points[i].P);
                 bool taut = (p - corner).magnitude > cfg.Rope * 0.985f;
-                Prim.Stretch(chainGo[i].transform, p, corner, 0.1f);
+                Prim.Stretch(chainGo[i].transform, p, corner, fpv && i == 0 ? 0.035f : 0.1f);   // my own rope starts at the lens: thin, or it covers the tray
                 Prim.Paint(chainGo[i], taut ? Prim.Hex(DroneHex[i]) : Prim.Hex("#8a90ad"), taut ? 0.9f : 0f);
                 sum += p.y;
             }
@@ -419,9 +419,10 @@ namespace PartyTrio.ChainDelivery
             float trayDown = Mathf.Atan2(-toTray.y, Mathf.Max(0.5f, ahead + 3f)) * Mathf.Rad2Deg;
             float tiltWant = Mathf.Clamp(trayDown - 12f, 18f, 55f);
             fpvTilt = camSnap ? tiltWant : Mathf.Lerp(fpvTilt, tiltWant, 1 - Mathf.Exp(-dtc * 2f));
-            // the frame is hard-mounted: it follows the drone's own pitch and roll, with only a touch of smoothing
-            fpvPitch = camSnap ? pitch : Mathf.Lerp(fpvPitch, pitch, 1 - Mathf.Exp(-dtc * 12f));
-            fpvRoll = camSnap ? roll : Mathf.Lerp(fpvRoll, roll, 1 - Mathf.Exp(-dtc * 12f));
+            // the camera follows the drone's own pitch and roll, but on a soft mount: half the pitch (like an FPV
+            // camera's uptilt, so leaning forward does not show only the ground) and 60% of the roll (full roll was dizzying)
+            fpvPitch = camSnap ? pitch * 0.5f : Mathf.Lerp(fpvPitch, pitch * 0.5f, 1 - Mathf.Exp(-dtc * 10f));
+            fpvRoll = camSnap ? roll * 0.6f : Mathf.Lerp(fpvRoll, roll * 0.6f, 1 - Mathf.Exp(-dtc * 10f));
             Quaternion body = Quaternion.Euler(0, yaw, 0) * Quaternion.Euler(fpvPitch, 0, -fpvRoll);
             Vector3 eye = mp + body * new Vector3(0, 0.25f, -0.6f);
             if (shake > 0) shake = Mathf.Max(0, shake - dtc * 2);
@@ -531,12 +532,15 @@ namespace PartyTrio.ChainDelivery
                 var keep = GUI.matrix;
                 float px = Hud.H / Mathf.Max(1f, 2f * Mathf.Tan(Cam.fieldOfView * 0.5f * Mathf.Deg2Rad));   // canvas pixels per unit of tan
                 float hy = h / 2 - Mathf.Tan((fpvTilt + fpvPitch) * Mathf.Deg2Rad) * px;
-                hy = Mathf.Clamp(hy, 60, h - 60);
-                GUIUtility.RotateAroundPivot(fpvRoll, new Vector2(w / 2, hy) * (Screen.height / Hud.H));
-                Hud.Rect(w / 2 - 260, hy - 1, 200, 2, new Color(0.49f, 1f, 0.6f, 0.7f));
-                Hud.Rect(w / 2 + 60, hy - 1, 200, 2, new Color(0.49f, 1f, 0.6f, 0.7f));
-                Hud.Rect(w / 2 - 62, hy - 1, 2, 10, new Color(0.49f, 1f, 0.6f, 0.7f));
-                Hud.Rect(w / 2 + 60, hy - 1, 2, 10, new Color(0.49f, 1f, 0.6f, 0.7f));
+                bool show = hy > 150 && hy < h - 160;   // off the picture's middle it would cross the cards
+                GUIUtility.RotateAroundPivot(-fpvRoll, new Vector2(w / 2, hy) * (Screen.height / Hud.H));
+                if (show)
+                {
+                    Hud.Rect(w / 2 - 260, hy - 1, 200, 2, new Color(0.49f, 1f, 0.6f, 0.7f));
+                    Hud.Rect(w / 2 + 60, hy - 1, 200, 2, new Color(0.49f, 1f, 0.6f, 0.7f));
+                    Hud.Rect(w / 2 - 62, hy - 1, 2, 10, new Color(0.49f, 1f, 0.6f, 0.7f));
+                    Hud.Rect(w / 2 + 60, hy - 1, 2, 10, new Color(0.49f, 1f, 0.6f, 0.7f));
+                }
                 GUI.matrix = keep;
             }
             Hud.Text(fpv ? "드론캠  ·  V 뒤에서 보기" : "뒤에서 보기  ·  V 드론캠", w - 260, h - 40, 240, 22, 12, Hud.Dim, TextAnchor.MiddleRight);

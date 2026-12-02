@@ -227,6 +227,32 @@ static class Program
             botCrash += bot.Crashes; n += bot.Hazards.Count;
         }
         Check(idleWins <= 4 && idleCrash > botCrash * 2, "ride: without steering the bike crashes into the surprises (arrived " + idleWins + "/20, crashes " + idleCrash + " vs " + botCrash + " with a computer steerer, " + (n / 20) + " surprises per ride)");
+        // workload: every seat should have something to do most of the time, and no seat all of the time
+        var busy = new float[3]; var acts = new float[3]; float secs = 0;
+        for (int seed = 1; seed <= 20; seed++)
+        {
+            var w = new RideSim(new RideConfig(), -1, seed);
+            while (!w.Finished && w.T < 400) w.Step(1f / 60f);
+            for (int r = 0; r < 3; r++) { busy[r] += w.BusyWindows[r]; acts[r] += w.Actions[r]; }
+            secs += w.Windows;
+        }
+        string load = "";
+        for (int r = 0; r < 3; r++) load += (r == 0 ? "조향 " : r == 1 ? ", 동력 " : ", 정비 ") + (busy[r] / secs * 100).ToString("0") + "% of seconds (" + (acts[r] / secs * 60).ToString("0") + " presses/min)";
+        float lo = Math.Min(busy[0], Math.Min(busy[1], busy[2])) / secs, hi = Math.Max(busy[0], Math.Max(busy[1], busy[2])) / secs;
+        Check(lo >= 0.3f && hi <= 0.8f && hi / lo < 2.2f, "ride: every seat has work most of the ride and none all of it (" + load + ")");
+        // a mechanic who never presses anything: the chain runs dry and drops, and the bike is slower than with a computer mechanic
+        float lazyT = 0, botT = 0; int lazyDrops = 0;
+        for (int seed = 1; seed <= 10; seed++)
+        {
+            var m = new RideSim(new RideConfig(), RideSim.Mech, seed);
+            m.OnEvent = e => { if (e == "chain") lazyDrops++; };
+            while (!m.Finished && m.T < 400) m.Step(1f / 60f);
+            lazyT += m.Won ? m.T : 200;
+            var bm = new RideSim(new RideConfig(), -1, seed);
+            while (!bm.Finished && bm.T < 400) bm.Step(1f / 60f);
+            botT += bm.Won ? bm.T : 200;
+        }
+        Check(lazyT > botT * 1.2f, "ride: an idle mechanic costs time (avg " + (lazyT / 10).ToString("0") + "s vs " + (botT / 10).ToString("0") + "s, " + (lazyDrops / 10f).ToString("0.0") + " chain drops per ride)");
         var kinds = new System.Collections.Generic.HashSet<HazardKind>();
         foreach (var h in new RideSim(new RideConfig(), -1, 4).Hazards) kinds.Add(h.Kind);
         Check(kinds.Count == 5, "ride: every kind of surprise appears on one ride (" + kinds.Count + " kinds)");

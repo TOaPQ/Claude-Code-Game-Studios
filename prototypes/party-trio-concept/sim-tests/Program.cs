@@ -270,10 +270,51 @@ static class Program
         Check(mashT > smartT * 1.2f && tired > 0, "ride: holding Space all the way loses to choosing when to push (avg " + (mashT / 10).ToString("0") + "s vs " + (smartT / 10).ToString("0") + "s, legs gave out " + (tired / 10f).ToString("0.0") + " times a ride, overspeed in bends " + (mashOver / 10).ToString("0") + "s vs " + (smartOver / 10).ToString("0") + "s, right gear " + (mashGear * 10).ToString("0") + "% vs " + (smartGear * 10).ToString("0") + "%, crashes " + mashCrash + " vs " + smartCrash + ")");
         var kinds = new System.Collections.Generic.HashSet<HazardKind>();
         foreach (var h in new RideSim(new RideConfig(), -1, 4).Hazards) kinds.Add(h.Kind);
-        Check(kinds.Count == 5, "ride: every kind of surprise appears on one ride (" + kinds.Count + " kinds)");
+        Check(kinds.Count == 6, "ride: every kind of surprise and the jump ramps appear on one ride (" + kinds.Count + " kinds)");
+        Tricks();
         var a = new RideSim(new RideConfig(), -1, 9); var b = new RideSim(new RideConfig(), -1, 9);
         for (int i = 0; i < 3000; i++) { a.Step(1f / 60f); b.Step(1f / 60f); }
         Check(a.S == b.S && a.D == b.D, "ride: same seed gives the same ride");
+    }
+
+    /// <summary>Power seat played by a simple person: push when slow and the legs are fine, and do (or skip) the trick presses.</summary>
+    static RideSim TrickRide(int seed, bool doTricks)
+    {
+        var r = new RideSim(new RideConfig(), RideSim.Power, seed);
+        while (!r.Finished && r.T < 400)
+        {
+            var nr = r.Next();
+            float want = nr != null && nr.Kind == HazardKind.Ramp && nr.S - r.S < 160 ? 36 : Math.Min(r.SafeAhead, r.SafeSpeed(r.S)) - 3;
+            r.PushInput = r.Speed < want && (r.Stamina > 0.3f || (r.Pushing && r.Stamina > 0.05f)) && !(r.Gear != r.IdealGear(r.SlopeAt(r.S)) && r.ChainOn);
+            if (doTricks && r.TrickPhase == 1 && r.AirDur - r.AirT > 0.4f) r.TrickPress(r.TrickKey[RideSim.Power]);
+            if (doTricks && r.TrickPhase == 2 && r.LandMarker > 0.5f) r.TrickLand();
+            r.Step(1f / 60f);
+        }
+        return r;
+    }
+
+    static void Tricks()
+    {
+        int jumps = 0, perfect = 0, missed = 0, wins = 0; float bonus = 0;
+        for (int seed = 1; seed <= 20; seed++)
+        {
+            var r = new RideSim(new RideConfig(), -1, seed);
+            while (!r.Finished && r.T < 400) r.Step(1f / 60f);
+            jumps += r.Jumps; perfect += r.Perfects; missed += r.MissedRamps; bonus += r.BonusTime; if (r.Won) wins++;
+        }
+        Check(jumps >= 20 * 3, "ride: the computer crew takes most jump ramps (" + (jumps / 20f).ToString("0.0") + " jumps of 5 per ride, " + (missed / 20f).ToString("0.0") + " missed, " + (perfect / 20f).ToString("0.0") + " perfect flips, " + (bonus / 20f).ToString("0.0") + "s won back per ride)");
+        int okP = 0, okJ = 0, noP = 0, noJ = 0, noBad = 0;
+        for (int seed = 1; seed <= 20; seed++)
+        {
+            var a = TrickRide(seed, true); okP += a.Perfects; okJ += a.Jumps;
+            var b = TrickRide(seed, false); noP += b.Perfects; noJ += b.Jumps;
+            noBad += b.Jumps - b.Perfects;
+        }
+        Check(okJ > 0 && okP > noP && noP == 0, "ride: a perfect flip needs the person's presses too (with them " + okP + " perfect of " + okJ + " jumps, without " + noP + " of " + noJ + ")");
+        // the jump is earned by the power seat: never pushing means too slow to take off
+        var slow = new RideSim(new RideConfig(), RideSim.Power, 5);
+        while (!slow.Finished && slow.T < 400) { slow.PushInput = false; slow.Step(1f / 60f); }
+        Check(slow.Jumps == 0, "ride: without pushing the bike is too slow for the ramps (" + slow.Jumps + " jumps, " + slow.MissedRamps + " rolled over)");
     }
 
     static void Airports()

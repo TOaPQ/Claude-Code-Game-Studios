@@ -44,6 +44,7 @@ namespace PartyTrio.TteRiding
         readonly List<Transform> wheels = new List<Transform>();
         readonly List<GameObject> marks = new List<GameObject>();
         readonly List<Transform> hazT = new List<Transform>();
+        float flipShown;
         readonly List<Transform> hazShadow = new List<Transform>();
         Vector3 camPos;
 
@@ -92,6 +93,12 @@ namespace PartyTrio.TteRiding
             else if (e == "gear") Sfx.Beep(520, 0.04f, 0.15f);
             else if (e == "oil") Sfx.Beep(380, 0.05f, 0.12f);
             else if (e == "tired") Sfx.Beep(200, 0.3f, 0.25f);
+            else if (e == "jump") { Sfx.Beep(520, 0.1f, 0.3f); Sfx.Beep(780, 0.15f, 0.3f); }
+            else if (e == "trick-ok") Sfx.Beep(1040, 0.06f, 0.25f);
+            else if (e == "trick-bad") Sfx.Beep(160, 0.12f, 0.25f);
+            else if (e == "trick-perfect") { Sfx.Beep(880, 0.12f, 0.35f); Sfx.Beep(1320, 0.25f, 0.35f); shake = 0.3f; }
+            else if (e == "trick-half") Sfx.Beep(880, 0.15f, 0.3f);
+            else if (e == "land") Sfx.Beep(240, 0.08f, 0.2f);
             else if (e == "chain") Sfx.Beep(140, 0.25f, 0.3f);
             else if (e == "boost") Sfx.Beep(1320, 0.2f, 0.25f);
             else if (e == "fixed") Sfx.Beep(990, 0.12f, 0.25f);
@@ -207,6 +214,22 @@ namespace PartyTrio.TteRiding
                         Models.Spawn(t, "stump", new Vector3(side * (h.W * Side + 0.6f), 0, 0.6f), Color.white);
                         break;
                     }
+                    case HazardKind.Ramp:
+                    {
+                        // a wooden kicker with hazard stripes on its sides and a bright lip
+                        float rw = h.W * 2 * Side;
+                        var deck = Prim.Box(t, "ramp", new Vector3(0, 0.55f, 0), new Vector3(rw, 0.18f, 4.2f), Prim.Hex("#b07a45")).transform;
+                        deck.localRotation = Quaternion.Euler(-15f, 0, 0);
+                        Prim.Box(t, "lip", new Vector3(0, 1.1f, 2.0f), new Vector3(rw, 0.12f, 0.25f), Prim.Hex("#ffc145"), 1.2f);
+                        for (int k = -1; k <= 1; k += 2)
+                            for (int q = 0; q < 4; q++)
+                                Prim.Box(t, "stripe", new Vector3(k * rw / 2, 0.25f + q * 0.001f, -1.5f + q * 1.0f), new Vector3(0.1f, 0.5f + q * 0.25f, 0.9f), q % 2 == 0 ? Prim.Hex("#ffc145") : Prim.Hex("#1c1c24"), 0.3f);
+                        var flagL = Prim.Box(t, "flag", new Vector3(-rw / 2 - 0.3f, 1.4f, 2f), new Vector3(0.08f, 2.8f, 0.08f), Prim.Hex("#8a90ad"));
+                        var flagR = Prim.Box(t, "flag", new Vector3(rw / 2 + 0.3f, 1.4f, 2f), new Vector3(0.08f, 2.8f, 0.08f), Prim.Hex("#8a90ad"));
+                        Prim.Box(t, "pennant", new Vector3(-rw / 2 - 0.05f, 2.6f, 2f), new Vector3(0.5f, 0.35f, 0.04f), Prim.Hex("#ff5d73"), 1f);
+                        Prim.Box(t, "pennant", new Vector3(rw / 2 + 0.55f, 2.6f, 2f), new Vector3(0.5f, 0.35f, 0.04f), Prim.Hex("#39d5ff"), 1f);
+                        break;
+                    }
                     case HazardKind.Mud:
                         Prim.Cyl(t, "mud", new Vector3(0, 0.03f, 0), 1f, 0.04f, Prim.Hex("#3b2a1c")).transform.localScale = new Vector3(h.W * 2 * Side, 0.04f, h.Len * 2 * Fwd);
                         Prim.Cyl(t, "mudShine", new Vector3(0.3f, 0.05f, 0.4f), 1f, 0.02f, Prim.Hex("#5b4636"), 0.2f).transform.localScale = new Vector3(h.W * Side, 0.02f, h.Len * Fwd);
@@ -294,8 +317,17 @@ namespace PartyTrio.TteRiding
                     if (Keys.Down(KeyCode.Alpha1 + i)) { role = i; sim.SwitchRole(i); }
                 if (!paused)
                 {
-                    sim.PushInput = sim.Role == RideSim.Power && Keys.Held(KeyCode.Space);
-                    if (sim.Role == RideSim.Mech)
+                    sim.PushInput = sim.Role == RideSim.Power && Keys.Held(KeyCode.Space) && sim.AirT <= 0;
+                    if (sim.AirT > 0)
+                    {
+                        // in the air every seat does the trick: the shown arrow, then Space for the landing
+                        if (Keys.Down(KeyCode.UpArrow) || Keys.Down(KeyCode.W)) sim.TrickPress(0);
+                        if (Keys.Down(KeyCode.DownArrow) || Keys.Down(KeyCode.S)) sim.TrickPress(1);
+                        if (Keys.Down(KeyCode.LeftArrow) || Keys.Down(KeyCode.A)) sim.TrickPress(2);
+                        if (Keys.Down(KeyCode.RightArrow) || Keys.Down(KeyCode.D)) sim.TrickPress(3);
+                        if (Keys.Down(KeyCode.Space)) sim.TrickLand();
+                    }
+                    else if (sim.Role == RideSim.Mech)
                     {
                         if (Keys.Down(KeyCode.UpArrow) || Keys.Down(KeyCode.W)) sim.Shift(1);
                         if (Keys.Down(KeyCode.DownArrow) || Keys.Down(KeyCode.S)) sim.Shift(-1);
@@ -359,8 +391,17 @@ namespace PartyTrio.TteRiding
             Vector3 p = Pos(sim.S, sim.D), ahead = Pos(sim.S + 9, sim.D + sim.SteerNow * 6);
             Vector3 fwd = (ahead - p).normalized;
             float roll = sim.Crash > 0 ? Mathf.Sin(sim.Crash * 9) * 35 : -sim.SteerNow * 10;
-            bike.position = p;
-            bike.rotation = Quaternion.LookRotation(fwd) * Quaternion.Euler(0, 0, roll);
+            // in the air: a jump arc, and the bike turns over a sixth of a flip for every right press
+            float air = 0;
+            if (sim.AirT > 0)
+            {
+                float u = 1 - sim.AirT / sim.AirDur;
+                air = 4f * 3.4f * u * (1 - u);
+                flipShown = Mathf.MoveTowards(flipShown, sim.FlipDone * 360f, 540f * Time.deltaTime);
+            }
+            else if (flipShown != 0) { flipShown = 0; shake = Mathf.Max(shake, 0.35f); }
+            bike.position = p + Vector3.up * air;
+            bike.rotation = Quaternion.LookRotation(fwd) * Quaternion.Euler(-flipShown, 0, sim.AirT > 0 ? 0 : roll);
             float dt = paused || phase != Phase.Play ? 0 : Time.deltaTime;
             wheelSpin += sim.Speed * Fwd / 0.38f * Mathf.Rad2Deg * dt;
             foreach (var w in wheels) w.localRotation = Quaternion.Euler(wheelSpin, 0, wheelModel ? 0 : 90);
@@ -373,10 +414,14 @@ namespace PartyTrio.TteRiding
             if (shake > 0) shake = Mathf.Max(0, shake - Time.deltaTime * 2);
             Vector3 flat = Pos(sim.S + 6, sim.D) - Pos(sim.S - 6, sim.D);
             flat.y = 0; flat.Normalize();
-            Vector3 want = p - flat * 9.5f + Vector3.up * 5f;
+            // speed you can feel: the camera drops lower and closer, the view widens and the ground buzzes
+            float fast = Mathf.Clamp01((sim.Speed - 18f) / 30f);
+            Vector3 want = p - flat * Mathf.Lerp(9.5f, 7.2f, fast) + Vector3.up * (Mathf.Lerp(5f, 3.4f, fast) + air * 0.7f);
             camPos = Vector3.Lerp(camPos, want, 1 - Mathf.Exp(-Time.deltaTime * 6));
-            Cam.transform.position = camPos + Random.insideUnitSphere * shake;
-            Cam.transform.rotation = Quaternion.LookRotation(p + flat * 9 + Vector3.up * 1.2f - camPos);
+            Vector3 buzz = Random.insideUnitSphere * (0.04f * fast * fast);
+            Cam.transform.position = camPos + Random.insideUnitSphere * shake + buzz;
+            Cam.transform.rotation = Quaternion.LookRotation(p + flat * 9 + Vector3.up * (1.2f + air * 0.8f) - camPos);
+            Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, 60f + fast * 24f + (sim.Boost ? 6f : 0f), 1 - Mathf.Exp(-Time.deltaTime * 3));
         }
 
         static Color Light(float v) { return v > 0.66f ? Hud.Good : v > 0.33f ? Hud.Warn : Hud.Bad; }
@@ -502,6 +547,8 @@ namespace PartyTrio.TteRiding
                 Hud.Text(sim.Msg, w / 2 - 260, 218, 520, 42, 22, Color.white, TextAnchor.MiddleCenter, true);
             }
             if (sim.Boost) Hud.Text("셋이 딱 맞는 중  가속!", 0, 184, w, 30, 19, Prim.Hex("#7df9ff"), TextAnchor.MiddleCenter, true);
+            DrawSpeedLines();
+            if (sim.AirT > 0) DrawTrick();
             if (paused) Hud.Text("일시정지 (P로 계속)", 0, 320, w, 60, 40, Hud.Ink, TextAnchor.MiddleCenter, true);
             if (phase == Phase.End)
             {
@@ -521,6 +568,67 @@ namespace PartyTrio.TteRiding
                 if (res == 1) Begin();
                 if (res == 2) { ClearWorld(); phase = Phase.Setup; }
             }
+        }
+
+        // white streaks rushing past the edges of the screen once the bike is fast
+        void DrawSpeedLines()
+        {
+            float fast = Mathf.Clamp01((sim.Speed - 26f) / 20f) + (sim.Boost ? 0.3f : 0f);
+            if (fast <= 0.01f || phase != Phase.Play) return;
+            float w = Hud.W, h = Hud.H, t = Time.time;
+            for (int i = 0; i < 26; i++)
+            {
+                float seed = i * 12.9898f;
+                float y = Mathf.Repeat(Mathf.Sin(seed) * 437.5f, 1f) * (h - 260) + 110;
+                float run = Mathf.Repeat(t * (1.4f + (i % 5) * 0.3f) + i * 0.37f, 1f);
+                bool left = i % 2 == 0;
+                float len = 60 + 120 * run;
+                float x = left ? 200 * (1 - run) - len : w - 200 * (1 - run);
+                Hud.Rect(x, y, len, 2, new Color(1, 1, 1, 0.35f * Mathf.Min(1, fast) * (1 - run)));
+            }
+        }
+
+        static readonly string[] ArrowName = { "↑", "↓", "←", "→" };
+
+        // the trick in the air: every seat presses its arrow, then Space when the marker is in the landing zone
+        void DrawTrick()
+        {
+            float w = Hud.W, cx = w / 2, y = 262;
+            var cfg = sim.Cfg;
+            Hud.Card(cx - 300, y, 600, 170, Hud.Panel, Prim.Hex("#ffc145"));
+            Hud.Text("공중 묘기! 셋이 다 맞히면 백플립", cx - 280, y + 8, 560, 30, 20, Prim.Hex("#ffc145"), TextAnchor.MiddleCenter, true);
+            int me = sim.Role;
+            if (sim.TrickPhase == 1)
+            {
+                string ask = me >= 0 && sim.TrickOk[me] == 0 ? ArrowName[sim.TrickKey[me]] + " 누르기!" : me >= 0 && sim.TrickOk[me] > 0 ? "좋아! 다른 자리 기다리는 중" : "놓쳤다";
+                Hud.Text(ask, cx - 280, y + 40, 560, 54, 36, Hud.Ink, TextAnchor.MiddleCenter, true);
+                float left = 1 - (sim.AirDur - sim.AirT) / cfg.KeyWindow;
+                Hud.Rect(cx - 200, y + 98, 400, 6, new Color(0.14f, 0.16f, 0.27f));
+                Hud.Rect(cx - 200, y + 98, 400 * Mathf.Clamp01(left), 6, Hud.Warn);
+            }
+            else
+            {
+                Hud.Text(me >= 0 && sim.TrickOk[3 + me] == 0 ? "착지! 노란 칸에서 Space" : "착지 준비", cx - 280, y + 40, 560, 34, 24, Hud.Ink, TextAnchor.MiddleCenter, true);
+                float bx = cx - 220, bw = 440;
+                Hud.Rect(bx, y + 80, bw, 18, new Color(0.14f, 0.16f, 0.27f));
+                Hud.Rect(bx + bw * cfg.ZoneLo, y + 80, bw * (cfg.ZoneHi - cfg.ZoneLo), 18, Hud.Warn);
+                Hud.Rect(bx + bw * sim.LandMarker - 3, y + 74, 6, 30, Color.white);
+            }
+            // how each seat is doing: arrow and landing
+            for (int i = 0; i < 3; i++)
+            {
+                float sx = cx - 270 + i * 186;
+                Color rc = Prim.Hex(RoleHex[i]);
+                Hud.Text(RoleName[i] + (i == me ? " (나)" : ""), sx, y + 116, 90, 22, 14, rc, TextAnchor.MiddleLeft, true);
+                for (int k = 0; k < 2; k++)
+                {
+                    int o = sim.TrickOk[i + k * 3];
+                    Color c = o > 0 ? Hud.Good : o < 0 ? Hud.Bad : new Color(0.3f, 0.33f, 0.45f);
+                    Hud.Card(sx + 96 + k * 38, y + 116, 30, 24, c, false);
+                    Hud.Text(k == 0 ? "키" : "착", sx + 96 + k * 38, y + 116, 30, 24, 12, Color.black, TextAnchor.MiddleCenter, true);
+                }
+            }
+            Hud.Text("한 번 맞힐 때마다 자전거가 1/6 바퀴 돕니다", cx - 280, y + 144, 560, 20, 12, Hud.Dim, TextAnchor.MiddleCenter);
         }
 
         void DrawSetup()

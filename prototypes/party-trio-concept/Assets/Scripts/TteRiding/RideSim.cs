@@ -31,6 +31,13 @@ namespace PartyTrio.TteRiding
         public float SafeBase = 50f, SafeDrop = 8f, OverPush = 3.5f;
         /// <summary>Shifting gear while power is above this and pushing throws the chain.</summary>
         public float ShiftLoad = 0.7f;
+        /// <summary>Jump ramps: how many, the speed needed to take off, and the air time at that speed (more when faster).</summary>
+        public int Ramps = 5;
+        public float RampMin = 30f, AirBase = 2.3f;
+        /// <summary>Trick in the air: when the key prompt closes, and the landing timing zone (0..1 of the timing phase).</summary>
+        public float KeyWindow = 0.95f, ZoneLo = 0.42f, ZoneHi = 0.62f;
+        /// <summary>Perfect trick: seconds taken off the clock and seconds of boost.</summary>
+        public float TrickTimeBonus = 4f, TrickBoost = 4f;
         /// <summary>Road is cut into pieces of this length, each flat, up or down.</summary>
         public float SlopePiece = 170f;
         /// <summary>Chain oil used per second (more on a climb and in mud), what one oil tap adds, and below what the chain grinds.</summary>
@@ -42,7 +49,7 @@ namespace PartyTrio.TteRiding
     }
 
     /// <summary>Kinds of surprise on the mountain road.</summary>
-    public enum HazardKind { Rock, Animal, Tree, Mud, Fork }
+    public enum HazardKind { Rock, Animal, Tree, Mud, Fork, Ramp }
 
     /// <summary>
     /// A surprise on the road at distance S. D is its sideways centre and W its half width (lateral units).
@@ -86,6 +93,19 @@ namespace PartyTrio.TteRiding
         public int Hp, Gear = 2, ChainMash;
         public bool ChainOn = true, Boost, Finished, Won;
         public string Msg = "", BeatWord = "", FailWhy = "";
+
+        // ---------- jumps and tricks ----------
+        /// <summary>Seconds in the air (0 on the ground) and how long this jump lasts.</summary>
+        public float AirT, AirDur;
+        /// <summary>Key each seat must press (0 ↑, 1 ↓, 2 ←, 3 →), and per seat: 0 waiting, 1 done right, -1 missed. Index 0..2 keys, 3..5 landing timing.</summary>
+        public readonly int[] TrickKey = new int[3];
+        public readonly int[] TrickOk = new int[6];
+        /// <summary>How many of the six presses landed; set on landing. Grade: 2 perfect flip, 1 half, 0 plain, -1 bad landing.</summary>
+        public int TrickScore, TrickGrade;
+        public int Jumps, Perfects, MissedRamps;
+        public float BonusTime;
+        float boostT;
+        readonly float[] botKeyAt = new float[3], botLandAt = new float[3];
         /// <summary>Person's steering input, -1..1. Only read when Role is Steer.</summary>
         public float SteerInput;
         /// <summary>Raised with a short tag ("crash", "beat-good", "beat-bad", "gear", "chain", "boost", "fixed").</summary>
@@ -130,6 +150,14 @@ namespace PartyTrio.TteRiding
                 }
                 Hazards.Add(h);
             }
+            // jump ramps, spread along the ride, with clear road before and after them
+            for (int r = 0; r < cfg.Ramps; r++)
+            {
+                float rs = 380 + r * (cfg.Length - 700) / Math.Max(1, cfg.Ramps - 1) + (Rnd() - .5f) * 80;
+                Hazards.RemoveAll(h => h.S > rs - 90 && h.S < rs + 130);
+                Hazards.Add(new RideHazard { Kind = HazardKind.Ramp, S = rs, D = (Rnd() - .5f) * hw * 0.9f, W = 26, Len = 5 });
+            }
+            Hazards.Sort((a, b) => a.S.CompareTo(b.S));
             chainAt.Add(450 + Rnd() * 200); chainAt.Add(1150 + Rnd() * 300);
             chainAt.Add(1900 + Rnd() * 250); chainAt.Add(2500 + Rnd() * 200);
         }
@@ -180,7 +208,7 @@ namespace PartyTrio.TteRiding
         /// <summary>정비: shift one gear up (+1) or down (-1).</summary>
         public void Shift(int dir)
         {
-            if (Role != Mech || Crash > 0 || Finished) return;
+            if (Role != Mech || Crash > 0 || Finished || AirT > 0) return;
             int g = Math.Max(1, Math.Min(3, Gear + dir));
             if (g != Gear) { Gear = g; Act(Mech); Emit("gear"); ShiftUnderLoad(); }
         }
@@ -188,7 +216,7 @@ namespace PartyTrio.TteRiding
         /// <summary>정비: Space. Puts a dropped chain back on (several taps), otherwise oils the chain.</summary>
         public void MashChain()
         {
-            if (Role != Mech || Crash > 0 || Finished) return;
+            if (Role != Mech || Crash > 0 || Finished || AirT > 0) return;
             if (ChainOn) { OilChain(); return; }
             ChainMash++;
             Act(Mech);
@@ -202,6 +230,70 @@ namespace PartyTrio.TteRiding
             Oil = Math.Min(1f, Oil + Cfg.OilTap);
             Act(Mech);
             Emit("oil");
+        }
+
+        /// <summary>In the air: the person presses an arrow (0 ↑, 1 ↓, 2 ←, 3 →). Right key in time counts for their seat.</summary>
+        public void TrickPress(int key)
+        {
+            if (AirT <= 0 || Role < 0 || TrickPhase != 1 || TrickOk[Role] != 0) return;
+            TrickOk[Role] = key == TrickKey[Role] ? 1 : -1;
+            Emit(TrickOk[Role] > 0 ? "trick-ok" : "trick-bad");
+        }
+
+        /// <summary>In the air: the person presses Space for the landing. Inside the zone counts for their seat.</summary>
+        public void TrickLand()
+        {
+            if (AirT <= 0 || Role < 0 || TrickPhase != 2 || TrickOk[3 + Role] != 0) return;
+            float m = LandMarker;
+            TrickOk[3 + Role] = m >= Cfg.ZoneLo && m <= Cfg.ZoneHi ? 1 : -1;
+            Emit(TrickOk[3 + Role] > 0 ? "trick-ok" : "trick-bad");
+        }
+
+        /// <summary>1 while the arrow prompt is open, 2 during the landing timing, 0 on the ground.</summary>
+        public int TrickPhase { get { return AirT <= 0 ? 0 : AirDur - AirT < Cfg.KeyWindow ? 1 : 2; } }
+
+        /// <summary>0..1 position of the landing marker during the timing phase.</summary>
+        public float LandMarker { get { float span = AirDur - Cfg.KeyWindow; return span <= 0 ? 0 : Clamp01((AirDur - AirT - Cfg.KeyWindow) / span); } }
+
+        /// <summary>0..1 of a full flip done so far: every right press turns the bike a sixth of the way round.</summary>
+        public float FlipDone { get { int n = 0; foreach (var o in TrickOk) if (o > 0) n++; return n / 6f; } }
+
+        void TakeOff()
+        {
+            Jumps++;
+            AirDur = Cfg.AirBase + Math.Max(0, Speed - Cfg.RampMin) * 0.03f;
+            AirT = AirDur;
+            for (int i = 0; i < 6; i++) TrickOk[i] = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                TrickKey[i] = rng.Next(4);
+                botKeyAt[i] = Rnd() < 0.55f + Cfg.BotSkill * 0.35f ? 0.25f + Rnd() * 0.55f : -1;
+                botLandAt[i] = Rnd() < 0.5f + Cfg.BotSkill * 0.4f ? Cfg.ZoneLo + 0.02f + Rnd() * (Cfg.ZoneHi - Cfg.ZoneLo - 0.04f) : -1;
+            }
+            Say("점프! 묘기 시작"); Emit("jump");
+        }
+
+        void Land()
+        {
+            for (int i = 0; i < 6; i++) if (TrickOk[i] == 0) TrickOk[i] = -1;
+            int n = 0; foreach (var o in TrickOk) if (o > 0) n++;
+            TrickScore = n;
+            if (n == 6)
+            {
+                TrickGrade = 2; Perfects++;
+                T = Math.Max(0, T - Cfg.TrickTimeBonus); BonusTime += Cfg.TrickTimeBonus;
+                boostT = Cfg.TrickBoost; PowerLevel = 1;
+                Say("완벽한 백플립! 시간 +" + Cfg.TrickTimeBonus + "초, 가속"); Emit("trick-perfect");
+            }
+            else if (n >= 4)
+            {
+                TrickGrade = 1;
+                T = Math.Max(0, T - Cfg.TrickTimeBonus / 2); BonusTime += Cfg.TrickTimeBonus / 2;
+                boostT = Cfg.TrickBoost / 2;
+                Say("반 바퀴 묘기 성공! 시간 +" + (Cfg.TrickTimeBonus / 2) + "초"); Emit("trick-half");
+            }
+            else if (n >= 2) { TrickGrade = 0; Say("무난한 착지"); Emit("land"); }
+            else { TrickGrade = -1; Speed *= 0.4f; Hp--; Say("착지 실패! 자전거가 덜컹"); Emit("crash"); }
         }
 
         /// <summary>Move the person to another seat mid-ride.</summary>
@@ -245,7 +337,7 @@ namespace PartyTrio.TteRiding
 
         static string Name(HazardKind k)
         {
-            return k == HazardKind.Rock ? "낙석" : k == HazardKind.Animal ? "사슴" : k == HazardKind.Tree ? "쓰러진 나무" : k == HazardKind.Mud ? "진흙" : "갈림길";
+            return k == HazardKind.Ramp ? "점프대" : k == HazardKind.Rock ? "낙석" : k == HazardKind.Animal ? "사슴" : k == HazardKind.Tree ? "쓰러진 나무" : k == HazardKind.Mud ? "진흙" : "갈림길";
         }
 
         /// <summary>Short warning text for a hazard, e.g. "낙석! 오른쪽으로".</summary>
@@ -257,6 +349,7 @@ namespace PartyTrio.TteRiding
                 case HazardKind.Animal: return "사슴이 " + (h.V > 0 ? "오른쪽" : "왼쪽") + "으로 건너온다";
                 case HazardKind.Tree: return "나무가 " + (h.D < 0 ? "왼쪽" : "오른쪽") + "을 막았다. " + (h.D < 0 ? "오른쪽" : "왼쪽") + "으로";
                 case HazardKind.Mud: return "진흙탕. 밟으면 느려진다";
+                case HazardKind.Ramp: return "점프대! 가운데로 타고 속도 " + Math.Round(Cfg.RampMin * 1.2f) + " 넘기";
                 default: return "갈림길! 모임 장소는 " + (h.Good < 0 ? "왼쪽" : "오른쪽");
             }
         }
@@ -278,6 +371,25 @@ namespace PartyTrio.TteRiding
             if (BeatFx > 0) BeatFx -= dt;
             if (Crash > 0) { Crash -= dt; return; }
 
+            // in the air: everyone does the trick; nothing else happens until the landing
+            if (AirT > 0)
+            {
+                float into = AirDur - AirT;
+                for (int i = 0; i < 3; i++)
+                {
+                    if (!IsBot(i)) continue;
+                    if (TrickPhase == 1 && TrickOk[i] == 0 && botKeyAt[i] >= 0 && into >= botKeyAt[i]) TrickOk[i] = 1;
+                    if (TrickPhase == 2 && TrickOk[3 + i] == 0 && botLandAt[i] >= 0 && LandMarker >= botLandAt[i]) TrickOk[3 + i] = 1;
+                }
+                if (TrickPhase == 2) for (int i = 0; i < 3; i++) if (TrickOk[i] == 0) TrickOk[i] = -1;   // prompt closed
+                for (int i = 0; i < 3; i++) busyNow[i] = true;
+                S += Speed * dt;
+                AirT -= dt;
+                if (AirT <= 0) { AirT = 0; Land(); CheckEnd(); }
+                return;
+            }
+            if (boostT > 0) boostT -= dt;
+
             // 동력: hold to push hard (fast, but it costs legs), let go to pedal easy (legs come back).
             // The choices: spend legs on climbs and straights, ease off before tight bends (there is no brake),
             // and ease off when the mechanic needs to change gear, or the chain jumps.
@@ -291,6 +403,8 @@ namespace PartyTrio.TteRiding
             if (IsBot(Power))
             {
                 float target = Math.Min(SafeSpeed(S), SafeAhead) - 4 + (1 - skill) * 6;
+                var nr = Next();
+                if (nr != null && nr.Kind == HazardKind.Ramp && nr.S - S < 160) target = Math.Max(target, Cfg.RampMin + 5);   // speed up for the jump
                 bool wantGear = Gear != idealNow && ChainOn;
                 bool legs = Stamina > 0.3f || (Pushing && Stamina > 0.05f) || (slope > 0 && Stamina > 0.12f);
                 // decide, then stick with it for a moment, like a person would
@@ -383,6 +497,7 @@ namespace PartyTrio.TteRiding
                         float hd = h.D;
                         if (h.Kind == HazardKind.Animal) hd += h.V * Math.Max(0, ds) / Math.Max(Speed, 8);
                         float need = h.W + 16;
+                        if (h.Kind == HazardKind.Ramp) { if (Math.Abs(hd - L) > h.W - 8) cost += 60; continue; }   // line up with the ramp
                         if (h.Kind == HazardKind.Mud) { if (Math.Abs(hd - L) < need) cost += 25; continue; }
                         if (Math.Abs(hd - L) < need) cost += 200 - ds;
                     }
@@ -412,6 +527,14 @@ namespace PartyTrio.TteRiding
             foreach (var h in Hazards)
             {
                 if (h.Hit || h.Passed) continue;
+                if (h.Kind == HazardKind.Ramp)
+                {
+                    if (S < h.S) continue;
+                    h.Passed = true;
+                    if (Math.Abs(h.D - D) >= h.W) { MissedRamps++; Say("점프대를 놓쳤다"); continue; }
+                    if (Speed < Cfg.RampMin) { MissedRamps++; Say("속도가 모자라 그냥 넘었다"); Emit("land"); continue; }
+                    TakeOff(); CheckEnd(); return;
+                }
                 if (S > h.S + h.Len)
                 {
                     h.Passed = true;
@@ -435,9 +558,9 @@ namespace PartyTrio.TteRiding
             bool good = PowerLevel > 0.8f && gd == 0 && !off && ChainOn;
             float before = Sync;
             Sync = good ? Sync + dt : 0;
-            Boost = Sync > 2.5f;
+            Boost = Sync > 2.5f || boostT > 0;
             if (Boost) tv += 9;
-            if (Boost && before <= 2.5f) { Say("셋이 딱 맞았다! 가속"); Emit("boost"); }
+            if (Sync > 2.5f && before <= 2.5f && boostT <= 0) { Say("셋이 딱 맞았다! 가속"); Emit("boost"); }
             Speed += (Math.Max(2, tv) - Speed) * (1 - MathF.Exp(-dt * 1.6f));
             S += Speed * dt;
             PowerSum += PowerLevel * dt; PowerN += dt;

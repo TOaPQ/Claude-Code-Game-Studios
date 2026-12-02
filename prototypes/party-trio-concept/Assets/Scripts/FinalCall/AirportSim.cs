@@ -65,7 +65,7 @@ namespace PartyTrio.FinalCall
         /// <summary>Lowest cell and size in cells (W and D may be swapped by rotation).</summary>
         public int X, Z, W, D;
         internal int nextSlot;
-        internal int[] slotOrder;
+        internal List<float[]> slots;   // x, z, yaw of each free place against a wall, in random order
     }
 
     /// <summary>A place where something can be done: a counter, a shop bay, a gate.</summary>
@@ -79,12 +79,17 @@ namespace PartyTrio.FinalCall
         public float Queue;
         /// <summary>0..2 for gates, -1 otherwise.</summary>
         public int Gate = -1;
+        /// <summary>Which way the counter or shop faces, in degrees (Unity yaw). Its back is to a wall.</summary>
+        public float Yaw;
     }
 
     /// <summary>
-    /// Builds a random airport the way Lethal Company builds interiors: fixed zone order,
-    /// random pieces per zone joined edge to edge, one one-way security piece between
-    /// landside and airside, then a check that every needed place can be reached.
+    /// Builds a random airport shaped like a real terminal, from west to east:
+    /// a departures hall entered at its west end (check-in first), side rooms off the hall,
+    /// one one-way security piece, an airside concourse lined with shops on both sides,
+    /// and a gate hub at its far end with gates ahead and to both sides.
+    /// Which pieces, their order, the hall and concourse lengths and which side each shop opens on
+    /// are random; counters and shops always stand with their back to a wall.
     /// The same seed always gives the same airport.
     /// </summary>
     public sealed class Airport
@@ -102,7 +107,8 @@ namespace PartyTrio.FinalCall
         public float LongestWalk;
 
         static readonly int[] DX = { 1, -1, 0, 0 }, DZ = { 0, 0, 1, -1 };
-        static readonly float[] SlotX = { -3.7f, 3.7f, -3.7f, 3.7f }, SlotZ = { 3.7f, 3.7f, -3.7f, -3.7f };
+        /// <summary>How far from a cell's centre a counter stands towards its wall, and how far apart two counters on one wall are.</summary>
+        const float WallIn = 4.2f, WallSpread = 2.8f;
 
         Random rng;
 
@@ -167,56 +173,96 @@ namespace PartyTrio.FinalCall
             foreach (Zone z in Enum.GetValues(typeof(Zone))) pool[z] = new List<ChunkTemplate>();
             foreach (var t in ChunkTemplate.All) pool[t.Zone].Add(t);
 
-            // 1. landside: a check-in hall and the departure-board plaza are always present
+            // 1. departures hall along z = 0, entered from the west at the check-in hall
             var land = new List<ChunkTemplate> { pool[Zone.Land][rng.Next(2)], pool[Zone.Land][3] };
             FillPicks(land, pool[Zone.Land], 4 + rng.Next(2), landKinds.Count);
+            var checkin = land.Find(t => t.Fixed == "checkin");
+            land.Remove(checkin);
             Shuffle(land);
-            if (!Place(land[0], 0, 0, false)) return false;
+            var hallSide = new List<ChunkTemplate>();
+            var hall = new List<ChunkTemplate> { checkin };
+            foreach (var t in land)
+            {
+                // the hall itself is short (check-in, the departure board and maybe one more piece);
+                // everything else opens off it to the north and south, so the hall reads wide, not as a tube
+                if (t.Fixed == "photo" || (hall.Count < 3 && rng.Next(3) == 0)) hall.Add(t);
+                else hallSide.Add(t);
+            }
+            int x = 0;
+            foreach (var t in hall) { int len = Run(t, x, 0); if (len < 0) return false; x += len; }
+            int hallEnd = x - 1;
             StartX = 0; StartZ = 0;
-            for (int i = 1; i < land.Count; i++)
-                if (!Attach(land[i], Zone.Land, 0, 3, false)) return false;
+            foreach (var t in hallSide) if (!SideRoom(t, 0, hallEnd, 0)) return false;
 
-            // 2. security: exactly one piece, on the east edge of landside
-            int maxX = -99;
-            foreach (var c in Chunks) maxX = Math.Max(maxX, c.X + c.W - 1);
-            SecX = maxX + 1;
+            // 2. security: one piece across the east end of the hall
+            SecX = hallEnd + 1;
             var sec = pool[Zone.Security][rng.Next(2)];
-            var edge = new List<int>();
-            for (int z = -6; z <= 6; z++) if (At(maxX, z) != null) edge.Add(z);
-            int sz = edge[rng.Next(edge.Count)];
-            if (!Place(sec, SecX, sz, false) && !Place(sec, SecX, sz - 1, false)) return false;
-            var secChunk = Chunks[Chunks.Count - 1];
+            int secZ = sec.D > 1 ? -rng.Next(2) : 0;
+            if (!Place(sec, SecX, secZ, false)) return false;
 
-            // 3. airside: first piece must touch the security exit
+            // 3. airside concourse along z = 0, shops opening onto it from both sides
             var air = new List<ChunkTemplate>();
             FillPicks(air, pool[Zone.Air], 6 + rng.Next(3), airKinds.Count);
             Shuffle(air);
-            bool first = true;
+            var spine = new List<ChunkTemplate>();
+            var shops = new List<ChunkTemplate>();
             foreach (var t in air)
             {
-                if (first)
-                {
-                    bool ok = false;
-                    for (int tries = 0; tries < 12 && !ok; tries++)
-                    {
-                        bool rot = rng.Next(2) == 0;
-                        int d = rot ? t.W : t.D;
-                        int z0 = secChunk.Z - rng.Next(d);
-                        ok = Place(t, SecX + 1, z0, rot);
-                    }
-                    if (!ok) return false;
-                    first = false;
-                }
-                else if (!Attach(t, Zone.Air, SecX + 1, SecX + 5, false)) return false;
+                if (t.Bays > 0 && t.W * t.D == 1 && rng.Next(3) > 0) shops.Add(t);
+                else spine.Add(t);
             }
+            int spineCells = 0;
+            foreach (var t in spine) spineCells += Math.Max(t.W, t.D);
+            while (spineCells < 4 && shops.Count > 0) { spine.Add(shops[0]); shops.RemoveAt(0); spineCells++; }
+            x = SecX + 1;
+            foreach (var t in spine) { int len = Run(t, x, 0); if (len < 0) return false; x += len; }
+            int spineEnd = x - 1;
+            // the last stretch stays clear of shops: it is where the gate hub opens out
+            foreach (var t in shops) if (!SideRoom(t, SecX + 1, spineEnd - 1, 0)) return false;
 
-            // 4. three gates, pushed towards the far end
+            // 4. gate hub at the far end: one gate straight ahead, one to each side
             var gates = new List<ChunkTemplate>(pool[Zone.Gate]);
             Shuffle(gates);
-            for (int i = 0; i < 3; i++)
-                if (!Attach(gates[i], Zone.Gate, SecX + 1, SecX + 7, true)) return false;
+            if (Run(gates[0], spineEnd + 1, 0) < 0) return false;
+            int top = 0, bottom = 0;
+            while (At(spineEnd, top + 1) != null) top++;
+            while (At(spineEnd, bottom - 1) != null) bottom--;
+            if (!Place(gates[1], spineEnd, top + 1, gates[1].W > gates[1].D)) return false;           // reaches north
+            int d2 = gates[2].W > gates[2].D ? gates[2].W : gates[2].D;
+            if (!Place(gates[2], spineEnd, bottom - d2, gates[2].W > gates[2].D)) return false;      // reaches south
 
             return PlaceSpots(landKinds, airKinds);
+        }
+
+        /// <summary>
+        /// Lays a piece along the run at column x, its long side along the run (a deep piece now and then
+        /// widens the run to two cells). Returns how many columns it took, or -1.
+        /// </summary>
+        int Run(ChunkTemplate t, int x, int z)
+        {
+            bool rot = t.D > t.W;                      // long side along x
+            if (Math.Max(t.W, t.D) > 1 && t.W != t.D && rng.Next(4) == 0) rot = !rot;   // sometimes a wide bay instead
+            int w = rot ? t.D : t.W, d = rot ? t.W : t.D;
+            int z0 = d > 1 ? z - rng.Next(d) : z;
+            return Place(t, x, z0, rot) ? w : -1;
+        }
+
+        /// <summary>Opens a piece onto the run from the north or the south, somewhere between columns x0 and x1.</summary>
+        bool SideRoom(ChunkTemplate t, int x0, int x1, int z)
+        {
+            if (x1 < x0) return false;
+            for (int tries = 0; tries < 40; tries++)
+            {
+                int x = x0 + rng.Next(x1 - x0 + 1);
+                int side = rng.Next(2) == 0 ? 1 : -1;
+                int edge = z;
+                while (At(x, edge + side) != null && Math.Abs(edge) < 6) edge += side;
+                var near = At(x, edge);
+                if (near == null || near.T.Zone == Zone.Security) continue;
+                bool rot = t.D > t.W;                  // its long side along the run, one cell deep
+                if (Place(t, x, side > 0 ? edge + 1 : edge - (rot ? t.W : t.D), rot)) return true;
+            }
+            return false;
         }
 
         void FillPicks(List<ChunkTemplate> picks, List<ChunkTemplate> from, int count, int baysNeeded)
@@ -258,67 +304,62 @@ namespace PartyTrio.FinalCall
                 for (int j = 0; j < d; j++)
                     if (Math.Abs(z + j) > 6 || At(x + i, z + j) != null) return false;
             var c = new Chunk { Id = Chunks.Count, T = t, X = x, Z = z, W = w, D = d };
-            c.slotOrder = new int[w * d * 4];
-            for (int i = 0; i < c.slotOrder.Length; i++) c.slotOrder[i] = i;
-            for (int i = c.slotOrder.Length - 1; i > 0; i--)
-            {
-                int j = rng.Next(i + 1);
-                int tmp = c.slotOrder[i]; c.slotOrder[i] = c.slotOrder[j]; c.slotOrder[j] = tmp;
-            }
             Chunks.Add(c);
             for (int i = 0; i < w; i++)
                 for (int j = 0; j < d; j++) CellChunk[Key(x + i, z + j)] = c.Id;
             return true;
         }
 
-        /// <summary>Joins a piece to a random cell of its zone, inside the zone's column band.</summary>
-        bool Attach(ChunkTemplate t, Zone zone, int minX, int maxX, bool preferFar)
-        {
-            var cells = new List<int[]>();
-            foreach (var c in Chunks)
-            {
-                bool ok = zone == Zone.Land ? c.T.Zone == Zone.Land : (c.T.Zone == Zone.Air || (c.T.Zone == Zone.Gate && !preferFar));
-                if (!ok) continue;
-                for (int i = 0; i < c.W; i++)
-                    for (int j = 0; j < c.D; j++) cells.Add(new[] { c.X + i, c.Z + j });
-            }
-            if (cells.Count == 0) return false;
-            if (preferFar)
-            {
-                cells.Sort((a, b) => (b[0] * 3 + Math.Abs(b[1])).CompareTo(a[0] * 3 + Math.Abs(a[1])));
-                cells.RemoveRange(Math.Max(1, cells.Count / 2), cells.Count - Math.Max(1, cells.Count / 2));
-            }
-            for (int tries = 0; tries < 80; tries++)
-            {
-                var from = cells[rng.Next(cells.Count)];
-                int dir = rng.Next(4);
-                bool rot = rng.Next(2) == 0;
-                int w = rot ? t.D : t.W, d = rot ? t.W : t.D;
-                // position the new piece so one of its cells sits next to the chosen cell
-                int x = from[0] + DX[dir], z = from[1] + DZ[dir];
-                if (DX[dir] < 0) x -= w - 1; else if (DX[dir] == 0) x -= rng.Next(w);
-                if (DZ[dir] < 0) z -= d - 1; else if (DZ[dir] == 0) z -= rng.Next(d);
-                if (x < minX || x + w - 1 > maxX) continue;
-                if (Place(t, x, z, rot)) return true;
-            }
-            return false;
-        }
-
         Spot AddSpot(Chunk c, string kind, string name, bool centre, float reach)
         {
-            int cx, cz; float ox = 0, oz = 0;
+            int cx, cz; float ox = 0, oz = 0, yaw = 0;
             if (centre) { cx = c.X; cz = c.Z; }
             else
             {
-                if (c.nextSlot >= c.slotOrder.Length) return null;
-                int s = c.slotOrder[c.nextSlot++];
-                int cell = s / 4, corner = s % 4;
-                cx = c.X + cell % c.W; cz = c.Z + cell / c.W;
-                ox = SlotX[corner]; oz = SlotZ[corner];
+                if (c.slots == null) c.slots = WallSlots(c);
+                if (c.nextSlot >= c.slots.Count) return null;
+                var sl = c.slots[c.nextSlot++];
+                cx = (int)sl[0]; cz = (int)sl[1]; ox = sl[2]; oz = sl[3]; yaw = sl[4];
             }
-            var sp = new Spot { Kind = kind, Name = name, X = Mid(cx) + ox, Z = Mid(cz) + oz, Reach = reach, Chunk = c.Id, CellX = cx, CellZ = cz };
+            var sp = new Spot { Kind = kind, Name = name, X = Mid(cx) + ox, Z = Mid(cz) + oz, Reach = reach, Chunk = c.Id, CellX = cx, CellZ = cz, Yaw = yaw };
             Spots.Add(sp);
             return sp;
+        }
+
+        /// <summary>
+        /// Places against the walls of a piece: two per wall, never two in one corner, each facing into the room.
+        /// Entries are cell x, cell z, offset x, offset z and yaw (the counter's back points at the wall).
+        /// </summary>
+        List<float[]> WallSlots(Chunk c)
+        {
+            var list = new List<float[]>();
+            var corners = new HashSet<int>();
+            var cells = new List<int[]>();
+            for (int i = 0; i < c.W; i++) for (int j = 0; j < c.D; j++) cells.Add(new[] { c.X + i, c.Z + j });
+            Shuffle(cells);
+            var dirs = new List<int> { 0, 1, 2, 3 };
+            foreach (var cell in cells)
+            {
+                Shuffle(dirs);
+                foreach (int d in dirs)
+                {
+                    if (Linked(cell[0], cell[1], cell[0] + DX[d], cell[1] + DZ[d])) continue;
+                    if (c.T.Zone == Zone.Security) continue;
+                    for (int k = -1; k <= 1; k += 2)
+                    {
+                        float ox = DX[d] != 0 ? DX[d] * WallIn : k * WallSpread;
+                        float oz = DZ[d] != 0 ? DZ[d] * WallIn : k * WallSpread;
+                        int corner = Key(cell[0], cell[1]) * 4 + (ox > 0 ? 1 : 0) + (oz > 0 ? 2 : 0);
+                        if (!corners.Add(corner)) continue;
+                        // yaw that turns the model's +z (its back) towards this wall
+                        float yaw = DX[d] > 0 ? 90f : DX[d] < 0 ? 270f : DZ[d] > 0 ? 0f : 180f;
+                        list.Add(new float[] { cell[0], cell[1], ox, oz, yaw });
+                    }
+                }
+            }
+            // a piece open on every side: fall back to the middle of each cell, facing north
+            foreach (var cell in cells) if (list.Count < 2) list.Add(new float[] { cell[0], cell[1], 0, 0, 0 });
+            return list;
         }
 
         bool PlaceSpots(List<string> landKinds, List<string> airKinds)

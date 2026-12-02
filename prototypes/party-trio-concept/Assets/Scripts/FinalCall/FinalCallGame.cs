@@ -135,25 +135,27 @@ namespace PartyTrio.FinalCall
             foreach (var s in port.Spots)
             {
                 Vector3 p = new Vector3(s.X, 0, s.Z);
-                if (s.Kind == "checkin" && Models.Spawn(root, "counter", p, Color.white) != null)
+                // counters, gates and shops stand with their back to a wall and face into the room
+                Quaternion face = Quaternion.Euler(0, s.Yaw, 0);
+                if (s.Kind == "checkin" && Models.Spawn(root, "counter", p, Color.white, s.Yaw) != null)
                 {
                     var staff = Prim.Person(root, "staff", Prim.Hex("#4a5aa0"), false);   // stands behind the desk, facing the passenger
-                    staff.position = p + new Vector3(0.45f, 0, 1.5f);
-                    staff.rotation = Quaternion.Euler(0, 180, 0);
+                    staff.position = p + face * new Vector3(0.45f, 0, 1.5f);
+                    staff.rotation = face * Quaternion.Euler(0, 180, 0);
                 }
                 else if (s.Kind == "security" && Models.Spawn(root, "scanner", p, Color.white) != null) { }
-                else if (s.Kind == "gate" && Models.Spawn(root, "gate", p, Color.white) != null)
+                else if (s.Kind == "gate" && Models.Spawn(root, "gate", p, Color.white, s.Yaw) != null)
                 {
-                    gateGo[s] = Prim.Box(root, "gateSign", p + new Vector3(0, 3.35f, 1.2f), new Vector3(2.8f, 0.6f, 0.3f), Hud.Dim);
-                    if (Models.Spawn(root, "bench", p + new Vector3(-2.2f, 0, -1.2f), Color.white) == null)
-                        Prim.Box(root, "bench", p + new Vector3(-2.2f, 0.25f, -1.2f), new Vector3(0.6f, 0.5f, 2.4f), Prim.Hex("#3d4672"));
-                    Models.Spawn(root, "plant", p + new Vector3(-2.2f, 0, 0.5f), Color.white);
+                    gateGo[s] = Prim.Box(root, "gateSign", p + face * new Vector3(0, 3.35f, 1.2f), new Vector3(2.8f, 0.6f, 0.3f), Hud.Dim);
+                    gateGo[s].transform.rotation = face;
+                    Models.Spawn(root, "bench", p + face * new Vector3(-2.2f, 0, -1.2f), Color.white, s.Yaw);
+                    Models.Spawn(root, "plant", p + face * new Vector3(-2.2f, 0, 0.5f), Color.white);
                 }
                 else if (s.Kind == "photo" && Models.Spawn(root, "photo", p, Color.white) != null)
                     Prim.Cyl(root, "photoZone", p + Vector3.up * 0.02f, s.Reach * 2, 0.04f, Prim.Hex("#ffc145"), 0.35f);
-                else if (s.Kind == "closed" && Models.Spawn(root, "shutter", p, Color.white) != null) { }
+                else if (s.Kind == "closed" && Models.Spawn(root, "shutter", p, Color.white, s.Yaw) != null) { }
                 else if (s.Kind != "checkin" && s.Kind != "security" && s.Kind != "gate" && s.Kind != "photo" && s.Kind != "closed"
-                    && Models.Spawn(root, "kiosk", p, KindColor(s.Kind), 0f, 1f) != null) { }
+                    && Models.Spawn(root, "kiosk", p, KindColor(s.Kind), s.Yaw, 1f) != null) { }
                 else if (s.Kind == "checkin")
                 {
                     Prim.Box(root, "counter", p + new Vector3(0, 0.55f, 0.7f), new Vector3(2.6f, 1.1f, 0.9f), Prim.Hex("#3d4672"));
@@ -192,12 +194,14 @@ namespace PartyTrio.FinalCall
                 if (s.HasQueue)
                 {
                     var line = new List<GameObject>();
-                    float dir = port.Mid(s.CellX) >= s.X ? 1 : -1;
+                    // the line runs from the counter out into the room, everyone facing the counter
+                    Vector3 outDir = s.Kind == "security" ? Vector3.left : Quaternion.Euler(0, s.Yaw, 0) * Vector3.back;
+                    Vector3 sideOff = s.Kind == "security" ? new Vector3(0, 0, -1.2f) : Vector3.zero;
                     for (int j = 0; j < 7; j++)
                     {
                         var q = Prim.Person(root, "queue", Prim.Hex("#565d80"), j % 2 == 0);
-                        q.position = new Vector3(s.X + dir * (1.1f + 1.05f * j), 0, s.Z - 1.2f);
-                        q.rotation = Quaternion.Euler(0, -90 * dir, 0);
+                        q.position = new Vector3(s.X, 0, s.Z) + sideOff + outDir * (1.3f + 0.95f * j);
+                        q.rotation = Quaternion.LookRotation(-outDir);
                         line.Add(q.gameObject);
                     }
                     queueGo[s] = line;

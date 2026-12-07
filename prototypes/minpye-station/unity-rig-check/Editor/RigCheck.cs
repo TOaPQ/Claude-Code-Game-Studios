@@ -35,6 +35,13 @@ public static class RigCheck
         sb.AppendLine("clips=" + clips.Length);
         sb.AppendLine("clips_humanMotion=" + clips.Count(c => c.humanMotion));
         sb.AppendLine("clip_names=" + string.Join(",", clips.Select(c => c.name).OrderBy(n => n)));
+        var so = new SerializedObject(importer);
+        foreach (var prop in new[] { "m_AnimationImportErrors", "m_AnimationImportWarnings", "m_AnimationRetargetingWarnings", "m_AnimationDoRetargetingWarnings", "m_RigImportErrors", "m_RigImportWarnings" })
+        {
+            var sp = so.FindProperty(prop);
+            sb.AppendLine("== " + prop + " ==");
+            sb.AppendLine(sp == null ? "(property not found)" : (sp.propertyType == SerializedPropertyType.String ? sp.stringValue : sp.propertyType == SerializedPropertyType.Boolean ? sp.boolValue.ToString() : sp.propertyType.ToString()));
+        }
         var go = AssetDatabase.LoadAssetAtPath<GameObject>(AssetPath);
         sb.AppendLine("renderers=" + (go != null ? go.GetComponentsInChildren<Renderer>(true).Length : -1));
         File.WriteAllText("rigcheck_report.txt", sb.ToString());

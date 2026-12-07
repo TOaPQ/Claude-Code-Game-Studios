@@ -15,10 +15,9 @@ public static class RigCheck
         var sb = new StringBuilder();
         var importer = AssetImporter.GetAtPath(AssetPath) as ModelImporter;
         if (importer == null) { File.WriteAllText("rigcheck_report.txt", "NO_IMPORTER at " + AssetPath); EditorApplication.Exit(2); return; }
-        importer.animationType = ModelImporterAnimationType.Human;
-        importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
-        importer.SaveAndReimport();
+        int shouldersAdded = MinpyeRigImport.Apply(AssetPath);
         importer = AssetImporter.GetAtPath(AssetPath) as ModelImporter;
+        sb.AppendLine("shoulders_added=" + shouldersAdded);
 
         var avatar = AssetDatabase.LoadAllAssetsAtPath(AssetPath).OfType<Avatar>().FirstOrDefault();
         sb.AppendLine("unity=" + Application.unityVersion);

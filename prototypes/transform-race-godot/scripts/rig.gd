@@ -7,11 +7,12 @@ class_name Rig
 extends Node3D
 
 const RIG_FUN := true
-## 뼈 번호는 2026-12-24 에 승인된 실사 기반 모델 것이다 (코뿔소는 꼬리 뼈, 거위는 날개 뼈가 없다).
+## 뼈 번호는 2026-12-24 에 승인된 실사 기반 모델 것이다 (코뿔소 꼬리 = 뼈 24, 25, 거위 날개 = 뼈 14, 15).
+## 꺾이는 쪽은 모델의 선 자세에서 읽고, 다리가 거의 곧을 때만 표의 값을 쓴다.
 ## chains: 다리마다 [뿌리 뼈, 가운데 관절 뼈, 발 뼈(없으면 -1), 꺾이는 쪽, (있으면) 발끝 앞뒤 자리를 잴 뼈]. gait: stride = 한 걸음 주기에 가는 거리(m), duty = 발이 땅에 붙은 비율, off = 다리별 박자
 const RIGC := {
-	rhino = {key = "rhinoR", chains = [[9, 10, 11, 1], [13, 14, 15, 1], [17, 18, 19, -1], [21, 22, 23, -1]], gait = {stride = 4.6, duty = 0.42, half = 0.62, drop = 0.03, lift = [0.26, 0.26], curl = [0.0, 0.0], off = [0.5, 0.0, 0.0, 0.5]}, bob = 0.04, bob_n = 2.0, head = [4], nod = 0.05, hit = -0.35},
-	capybara = {key = "capybaraR", chains = [[6, 7, 8, 1], [10, 11, 12, 1], [17, 18, 19, -1], [14, 15, 16, -1]], gait = {stride = 3.6, duty = 0.34, half = 0.2, drop = 0.01, lift = [0.1, 0.1], curl = [0.0, 0.0], off = [0.62, 0.52, 0.0, 0.1]}, bob = 0.035, bob_n = 1.0, pitch = 0.07, head = [4], nod = 0.05, hit = -0.3},
+	rhino = {key = "rhinoR", chains = [[9, 10, -1, 1, 11], [13, 14, -1, 1, 15], [17, 18, -1, -1, 19], [21, 22, -1, -1, 23]], gait = {stride = 4.6, duty = 0.42, half = 0.5, drop = 0.03, lift = [0.2, 0.2], curl = [0.0, 0.0], off = [0.5, 0.0, 0.0, 0.5]}, bob = 0.04, bob_n = 2.0, head = [4], nod = 0.05, hit = -0.35},
+	capybara = {key = "capybaraR", chains = [[6, 7, -1, 1, 8], [10, 11, -1, 1, 12], [17, 18, -1, -1, 19], [14, 15, -1, -1, 16]], gait = {stride = 3.6, duty = 0.34, half = 0.2, drop = 0.01, lift = [0.1, 0.1], curl = [0.0, 0.0], off = [0.62, 0.52, 0.0, 0.1]}, bob = 0.035, bob_n = 1.0, pitch = 0.07, head = [4], nod = 0.05, hit = -0.3},
 	human = {key = "humanR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {stride = 4.0, duty = 0.34, half = 0.5, drop = 0.05, lift = [0.34, 0.34], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.05, bob_n = 2.0, spine = [21], lean = 0.2, arms = [[31, 32, 1.0, 0.5], [55, 56, -1.0, 0.0]], arm_down = 0.72, arm_swing = 0.9, elbow = 1.1, head = [26], nod = 0.04, hit = 0.2},
 	trex = {key = "trexR", chains = [[3, 4, 5, 1, 3], [12, 13, 15, 1, 12]], gait = {stride = 9.0, duty = 0.45, half = 1.3, drop = 0.15, lift = [0.9, 0.9], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.14, bob_n = 2.0, sway = 0.05, spine = [21], lean = 0.05, arms = [[31, 32, -1.0, 0.5], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.25, elbow = 0.2, head = [26], nod = 0.06, hit = -0.5, tail_b = [78, 79, 80, 81, 82]},
 	kangaroo = {key = "kangarooR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {stride = 7.5, duty = 0.3, half = 0.55, drop = 0.1, lift = [0.25, 0.25], curl = [0.9, 0.9], off = [0.0, 0.03]}, hop = 0.55, hop_fun = 0.95, spine = [21], lean = 0.3, arms = [[31, 32, -1.0, 0.0], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.12, elbow = 0.0, head = [26], nod = 0.05, hit = 0.3, tail_b = [78, 79, 80, 81]},
@@ -29,6 +30,7 @@ var _bone: PackedInt32Array # 브라우저판 뼈 번호 -> Godot 뼈 번호
 var _o: Array[Vector3] = [] # 뼈의 쉬는 자리 (모델 좌표)
 var _rest_local: Array[Vector3] = []
 var _e: Array[Vector3] = [] # 이번 프레임의 뼈 회전 (x, y, z)
+var _q := {} # 회전을 사원수로 직접 준 뼈 (거위 날개)
 var _legs: Array = []
 var _root_y := 0.0
 
@@ -81,7 +83,9 @@ func _setup(form_key: String, world: World, accent: int) -> void:
 		var Mi := _o[ch[1]]
 		var e_idx: int = ch[4] if ch.size() > 4 else (ch[2] if ch[2] >= 0 else ch[1])
 		var E := Vector3(0, 0, _o[e_idx].z)
-		_legs.append({root = ch[0], mid = ch[1], foot = ch[2], bend = float(ch[3]), R = R, E = E, L1 = _len(R, Mi), L2 = _len(Mi, E), r1 = _ang(R, Mi), r2 = _ang(Mi, E)})
+		var da := _ang(R, Mi) - _ang(R, E)
+		var bend: float = signf(da) if absf(da) > 0.03 else float(ch[3])
+		_legs.append({root = ch[0], mid = ch[1], foot = ch[2], bend = bend, R = R, E = E, L1 = _len(R, Mi), L2 = _len(Mi, E), r1 = _ang(R, Mi), r2 = _ang(Mi, E)})
 
 
 func _find(n: Node, cls: String) -> Node:
@@ -106,6 +110,7 @@ static func _len(a: Vector3, b: Vector3) -> float:
 func animate(cyc: float, run: float, air: bool, act: float, t: float) -> void:
 	for i in _e.size():
 		_e[i] = Vector3.ZERO
+	_q.clear()
 	var w := TAU * cyc
 	var u := fposmod(cyc, 1.0)
 	var dy: float = -gait.drop * run
@@ -143,15 +148,20 @@ func animate(cyc: float, run: float, air: bool, act: float, t: float) -> void:
 		if act != 0.0:
 			for i in C.head:
 				_e[i].x += act * C.hit
+		_legs_ik(cyc, run, dy) # 웃긴 동작이 몸통을 기울인 뒤에 다리를 다시 푼다
 	# 뼈에 적용
 	for i in _e.size():
-		skel.set_bone_pose_rotation(_bone[i], Basis.from_euler(_e[i], EULER_ORDER_XYZ).get_rotation_quaternion())
+		skel.set_bone_pose_rotation(_bone[i], _q[i] if _q.has(i) else Basis.from_euler(_e[i], EULER_ORDER_XYZ).get_rotation_quaternion())
 	var rp := _rest_local[0]
 	skel.set_bone_pose_position(_bone[0], Vector3(rp.x, _root_y + dy, rp.z))
 
 
 ## 다리 풀이: 걸음 박자에 따라 발 자리를 정하고, 두 마디 다리를 그 자리에 닿게 꺾는다
 func _legs_ik(cyc: float, run: float, dy: float) -> void:
+	# 몸통 뼈가 기운 만큼(끄덕임, 좌우 구르기) 다리 뿌리가 옮겨 가므로, 옮겨 간 자리에서 발 목표까지를 몸통 뼈의 좌표로 푼다
+	var b0 := Basis.from_euler(_e[0], EULER_ORDER_XYZ)
+	var b0i := b0.inverse()
+	var o0 := _o[0]
 	for i in _legs.size():
 		var L: Dictionary = _legs[i]
 		var u := fposmod(cyc + gait.off[i], 1.0)
@@ -168,8 +178,11 @@ func _legs_ik(cyc: float, run: float, dy: float) -> void:
 			sw = sin(PI * q) * minf(1.0, run * 3.0)
 			fz = a - 2.0 * a * e
 			fy = gait.lift[fi] * sw
-		var ty: float = L.E.y - L.R.y - dy + fy
-		var tz: float = L.E.z - L.R.z + fz
+		var rv: Vector3 = b0 * (L.R - o0)
+		var rd: Vector3 = b0i * Vector3(L.R.x - o0.x - rv.x, L.E.y + fy - o0.y - dy - rv.y, L.E.z + fz - o0.z - rv.z)
+		var ty := rd.y
+		var tz := rd.z
+		_e[L.root].z = atan2(rd.x, -rd.y)
 		var d := minf(Vector2(ty, tz).length(), L.L1 + L.L2 - 0.004)
 		var phi := atan2(-tz, -ty)
 		var al := acos(clampf((L.L1 * L.L1 + d * d - L.L2 * L.L2) / (2.0 * L.L1 * d), -1.0, 1.0))
@@ -194,9 +207,12 @@ func _fun(w: float, run: float, t: float, u: float) -> void:
 			_e[26].x = -0.3 * run + 0.12 * run * sin(w * 2.0)
 		"rhino":
 			# 코뿔소: 머리를 낮추고 들이받는 돌진. 몸이 시소처럼 까딱이고
-			_e[0].x = 0.2 * run * sin(w)
+			_e[0].x = 0.08 * run * sin(w)
 			_e[4].x = run * (-0.3 - 0.55 * sin(w + 0.9))
 			_e[5].x = run * 0.3 * sin(w + 0.3)
+			_e[24] = Vector3(-1.9 * run + 0.25 * sin(w * 2.0), 0.5 * sin(t * 9.0) * run, 0.0)
+			_e[25].x = -0.35 * run
+			_e[7].x = 0.5 * run * sin(w * 2.0)
 		"kangaroo":
 			# 캥거루: 스카이콩콩처럼 높이 뛰고, 굵은 꼬리가 다리와 반대로 펌프질한다. 뜬 동안에는 권투 주먹을 번갈아 내지른다
 			var air: float = sin(PI * (u - gait.duty) / (1.0 - gait.duty)) if u > gait.duty else 0.0
@@ -224,6 +240,12 @@ func _fun(w: float, run: float, t: float, u: float) -> void:
 			_e[11].x = -0.35 * run
 			_e[12].x = 0.95 * run + 0.12 * run * sin(t * 22.0)
 			_e[13].x = 0.35 * run * (0.5 + 0.5 * sin(t * 22.0))
+			# 날개: 몸 옆에 접혀 있다가 달리면 비틀어 눕히고 옆으로 펴서 퍼덕인다
+			var k := minf(1.0, run * 2.0)
+			var fl := k * (0.1 + 0.6 * sin(w * 2.0))
+			for wg in [[14, -1.0], [15, 1.0]]:
+				var sd: float = wg[1]
+				_q[wg[0]] = Quaternion(Vector3.BACK, sd * fl) * Quaternion(Vector3.UP, sd * 1.4 * k) * Quaternion(Vector3.BACK, -sd * 1.5708 * k)
 		"trex":
 			# 티라노: 엉덩이가 씰룩이고 꼬리가 채찍처럼 뒤따르며, 쓸모없이 작은 앞발은 혼자 바쁘게 파닥인다
 			var yw := 0.2 * run * sin(w)

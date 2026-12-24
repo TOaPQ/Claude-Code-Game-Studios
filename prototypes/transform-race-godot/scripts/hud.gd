@@ -5,6 +5,7 @@
 class_name Hud
 extends CanvasLayer
 
+const HP_ON := false
 const INK := Color("2b2433")
 const INK2 := Color("17122b")
 const YEL := Color("ffc928")
@@ -240,10 +241,11 @@ func _draw_pos(H: float) -> void:
 ## 아래 가운데: 체력(위)과 부스터(아래) 막대 (.gauge, #hp, #nitro)
 func _draw_gauges(W: float, H: float) -> void:
 	# 체력: 다치는 것이 아직 없어서 늘 100 이다
-	var hp := Rect2(W * 0.5 + (14.0 - 165.0) * z, H - (64.0 + 36.0) * z, 330.0 * z, 36.0 * z)
-	_gauge(hp, 1.0, Color("3fae4f"), 0)
-	_icon(tex_heart, Vector2(hp.position.x + (5.0 - 40.0 + 22.0) * z, hp.get_center().y), 44.0)
-	_text("100", hp.end.x - 5.0 * z + 16.0 * z, _baseline(hp.position.y, hp.size.y, roundi(34.0 * z)), 34.0, 0, WHITE, 7.0)
+	if HP_ON: # 브라우저판이 2026-12-24 에 체력을 껐다 (CFG.hp.on false): 게이지도 숨긴다
+		var hp := Rect2(W * 0.5 + (14.0 - 165.0) * z, H - (64.0 + 36.0) * z, 330.0 * z, 36.0 * z)
+		_gauge(hp, 1.0, Color("3fae4f"), 0)
+		_icon(tex_heart, Vector2(hp.position.x + (5.0 - 40.0 + 22.0) * z, hp.get_center().y), 44.0)
+		_text("100", hp.end.x - 5.0 * z + 16.0 * z, _baseline(hp.position.y, hp.size.y, roundi(34.0 * z)), 34.0, 0, WHITE, 7.0)
 	# 부스터: 다섯 칸. 가득 차면 노랗게 바뀌고 들썩인다
 	var on := pl.nitro_t > 0.0
 	var full := pl.nitro >= 1.0

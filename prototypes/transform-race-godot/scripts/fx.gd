@@ -28,14 +28,14 @@ func _ready() -> void:
 	var flat := PackedVector3Array([Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, -0.5)])
 	# 불똥 바늘
 	var needle := Geo.xf(Geo.octa(0.5), Transform3D(Basis.from_scale(Vector3(0.22, 1, 0.22)), Vector3.ZERO))
-	# 불꽃 원뿔: 각진 다섯 모, 단색. 브라우저판의 실제 모양대로 뾰족한 끝이 원점(분사구), 굵은 쪽이 +y(뒤)
+	# 불꽃 원뿔: 각진 다섯 모, 단색. 굵은 쪽이 원점(분사구), 뾰족한 끝이 +y(뒤)
 	var cone := PackedVector3Array()
 	for i in 5:
 		var a0 := TAU * i / 5.0
 		var a1 := TAU * (i + 1) / 5.0
-		var c0 := Vector3(sin(a0) * 0.5, 1.0, -cos(a0) * 0.5)
-		var c1 := Vector3(sin(a1) * 0.5, 1.0, -cos(a1) * 0.5)
-		cone.append_array([c0, c1, Vector3.ZERO, Vector3(0, 1, 0), c1, c0])
+		var c0 := Vector3(sin(a0), 0, cos(a0)) * 0.5
+		var c1 := Vector3(sin(a1), 0, cos(a1)) * 0.5
+		cone.append_array([c0, c1, Vector3(0, 1, 0), Vector3.ZERO, c1, c0])
 	# 번쩍임: 뾰족한 여덟 갈래 별 (카메라를 본다)
 	var star := PackedVector3Array()
 	for i in 16:

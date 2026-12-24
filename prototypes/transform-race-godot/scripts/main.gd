@@ -23,6 +23,8 @@ var post_mat: ShaderMaterial
 var pl: Racer
 var body: Node3D
 var rig: Rig
+var _last_pos := Vector3.ZERO
+var _posed := false
 var marker: MeshInstance3D
 
 var state := "count"
@@ -227,10 +229,16 @@ func _pose(dt: float) -> void:
 	pl.face += d * (1.0 - exp(-14.0 * dt))
 	var wp := pl.world_pos()
 	body.transform = Transform3D(Basis(Vector3.UP, Course.theta(wp) - pl.face), Course.warp(wp))
-	pl.anim += dt * absf(pl.v) * F.ar
+	# 걸음 박자용 속도: 지난 그림 뒤로 모델이 바라보는 쪽으로 실제로 나아간 거리에서 잰다 (순간이동은 버린다)
+	var sp := absf(pl.v)
+	var moved := body.position - _last_pos
+	if dt > 0.00001 and _posed and Vector2(moved.x, moved.z).length() < 3.0:
+		sp = absf(moved.dot(body.basis.z)) / dt
+	_last_pos = body.position
+	_posed = true
 	var run := clampf(absf(pl.v) / 8.0, 0.0, 1.0)
-	var air := pl.y > 0.05
-	rig.animate(pl.anim / (F.ar * rig.gait.stride), run, air, 0.0, t)
+	var air := minf(1.0, pl.y / 0.5) if pl.y > 0.05 and pl.stun <= 0.0 else 0.0
+	rig.animate(sp, dt, run, air, 0.0, t)
 	var rx := 0.0
 	var rz := -pl.steer_now * 0.12
 	var py := 0.0

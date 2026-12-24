@@ -1,25 +1,26 @@
 # PROTOTYPE - NOT FOR PRODUCTION
-# 뼈대 모델 한 마리와 그 걸음. 브라우저판의 makeRig / rigLegs / animRigC / FUN 을 그대로 옮겼다.
-# - 걸음: 달린 거리로 박자를 정하고, 딛은 발은 몸 속도만큼 뒤로 밀려 땅에 붙어 있고, 두 마디 다리를 그 자리에 닿게 꺾는다.
-# - 웃긴 동작(FUN): 몸 비율은 실제대로 두고 그 동물의 진짜 버릇 하나를 크게 부풀린다. 뼈는 돌리기만 하고 늘리지 않는다.
+# 뼈대 모델 한 마리와 그 걸음. 브라우저판의 makeRig / gaitStep / rigLegs / animRigC / SKAIR 를 그대로 옮겼다.
+# - 걸음: 발이 땅에 붙은 동안 몸이 나아간 거리가 발이 몸 밑에서 뒤로 간 거리와 같도록 박자를 속도에 맞춰서, 발이 미끄러지지 않는다.
+# - 다리: 발 자리를 먼저 정하고 두 마디(티라노는 세 마디) 다리를 그 자리에 닿게 꺾는다. 뼈는 돌리기만 하고 늘리지 않는다.
 # 뼈 번호는 브라우저판과 같다 (GLB 의 뼈 이름이 "b번호_이름").
 class_name Rig
 extends Node3D
 
-const RIG_FUN := true
-## 뼈 번호는 2026-12-24 에 승인된 실사 기반 모델 것이다 (코뿔소 꼬리 = 뼈 24, 25, 거위 날개 = 뼈 14, 15).
-## 꺾이는 쪽은 모델의 선 자세에서 읽고, 다리가 거의 곧을 때만 표의 값을 쓴다.
-## chains: 다리마다 [뿌리 뼈, 가운데 관절 뼈, 발 뼈(없으면 -1), 꺾이는 쪽, (있으면) 발끝 앞뒤 자리를 잴 뼈]. gait: stride = 한 걸음 주기에 가는 거리(m), duty = 발이 땅에 붙은 비율, off = 다리별 박자
+## 걸음 박자의 한계: 초당 GAIT_FMAX 걸음을 넘으면 박자는 거기서 멈추고 발이 땅에 붙은 비율을 줄인다. 몸통 끄덕임은 위아래 가속이 GAIT_ACC (m/s2) 를 넘지 않게 줄인다.
+const GAIT_FMAX := 8.0
+const GAIT_ACC := 50.0
+## 뼈 번호는 2026-12-24 에 승인된 실사 기반 모델 것이다. 꺾이는 쪽은 모델의 선 자세에서 읽고, 다리가 거의 곧을 때만 표의 값을 쓴다.
+## chains: 다리마다 [뿌리 뼈, 가운데 관절 뼈, 발 뼈(없으면 -1), 꺾이는 쪽, (있으면) 발끝 앞뒤 자리를 잴 뼈, (있으면) 발가락 뼈 = 세 마디로 푼다]
+## gait: duty = 발이 땅에 붙은 비율, half = 발이 몸 밑에서 앞뒤로 가는 거리의 반(m), off = 다리별 박자, tz = 앞뒤 발이 딛는 가운데 자리, meta = 발등뼈 각도(기본, 앞뒤에 따라, 들 때)
+## hz 가 있으면 박자가 고정이고 빨라질수록 보폭만 는다
 const RIGC := {
-	rhino = {key = "rhinoR", chains = [[9, 10, -1, 1, 11], [13, 14, -1, 1, 15], [17, 18, -1, -1, 19], [21, 22, -1, -1, 23]], gait = {stride = 4.6, duty = 0.42, half = 0.5, drop = 0.03, lift = [0.2, 0.2], curl = [0.0, 0.0], off = [0.5, 0.0, 0.0, 0.5]}, bob = 0.04, bob_n = 2.0, head = [4], nod = 0.05, hit = -0.35},
-	capybara = {key = "capybaraR", chains = [[6, 7, -1, 1, 8], [10, 11, -1, 1, 12], [17, 18, -1, -1, 19], [14, 15, -1, -1, 16]], gait = {stride = 3.6, duty = 0.34, half = 0.2, drop = 0.01, lift = [0.1, 0.1], curl = [0.0, 0.0], off = [0.62, 0.52, 0.0, 0.1]}, bob = 0.035, bob_n = 1.0, pitch = 0.07, head = [4], nod = 0.05, hit = -0.3},
-	human = {key = "humanR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {stride = 4.0, duty = 0.34, half = 0.5, drop = 0.05, lift = [0.34, 0.34], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.05, bob_n = 2.0, spine = [21], lean = 0.2, arms = [[31, 32, 1.0, 0.5], [55, 56, -1.0, 0.0]], arm_down = 0.72, arm_swing = 0.9, elbow = 1.1, head = [26], nod = 0.04, hit = 0.2},
-	trex = {key = "trexR", chains = [[3, 4, 5, 1, 3], [12, 13, 15, 1, 12]], gait = {stride = 9.0, duty = 0.45, half = 1.3, drop = 0.15, lift = [0.9, 0.9], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.14, bob_n = 2.0, sway = 0.05, spine = [21], lean = 0.05, arms = [[31, 32, -1.0, 0.5], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.25, elbow = 0.2, head = [26], nod = 0.06, hit = -0.5, tail_b = [78, 79, 80, 81, 82]},
-	kangaroo = {key = "kangarooR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {stride = 7.5, duty = 0.3, half = 0.55, drop = 0.1, lift = [0.25, 0.25], curl = [0.9, 0.9], off = [0.0, 0.03]}, hop = 0.55, hop_fun = 0.95, spine = [21], lean = 0.3, arms = [[31, 32, -1.0, 0.0], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.12, elbow = 0.0, head = [26], nod = 0.05, hit = 0.3, tail_b = [78, 79, 80, 81]},
-	goose = {key = "gooseR", chains = [[2, 3, 4, 1], [6, 7, 8, 1]], gait = {stride = 3.4, duty = 0.4, half = 0.14, drop = 0.01, lift = [0.1, 0.1], curl = [0.8, 0.8], off = [0.0, 0.5]}, bob = 0.02, bob_n = 2.0, sway = 0.16, neck = [10, 11], head = [12], nod = 0.12, hit = -0.9},
+	rhino = {key = "rhinoR", chains = [[9, 10, -1, 1, 11], [13, 14, -1, 1, 15], [17, 18, -1, -1, 19], [21, 22, -1, -1, 23]], gait = {duty = 0.36, half = 0.4, drop = 0.08, lift = [0.12, 0.16], curl = [0.0, 0.0], off = [0.5, 0.62, 0.0, 0.12], tz = [-0.2, 1.6]}, bob = 0.05, bob_n = 1.0, pitch = 0.035, head = [4], nod = 0.05, hit = -0.35},
+	capybara = {key = "capybaraR", chains = [[6, 7, -1, 1, 8], [10, 11, -1, 1, 12], [17, 18, -1, -1, 19], [14, 15, -1, -1, 16]], gait = {duty = 0.34, half = 0.2, drop = 0.04, lift = [0.1, 0.1], curl = [0.0, 0.0], off = [0.62, 0.52, 0.0, 0.1]}, bob = 0.035, bob_n = 1.0, pitch = 0.07, head = [4], nod = 0.05, hit = -0.3},
+	human = {key = "humanR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {duty = 0.22, half = 0.5, drop = 0.05, lift = [0.34, 0.34], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.05, bob_n = 2.0, spine = [21], lean = 0.2, arms = [[31, 32, 1.0, 0.5], [55, 56, -1.0, 0.0]], arm_down = 0.72, arm_swing = 0.85, arm_fwd = -0.1, elbow = 1.5, elbow_k = [0.8, 0.2], head = [26], nod = 0.04, hit = 0.2},
+	trex = {key = "trexR", chains = [[3, 4, 5, 1, 3, 6], [12, 13, 15, 1, 12, 16]], gait = {duty = 0.56, half = 1.5, drop = 0.15, lift = [0.7, 0.7], curl = [0.5, 0.5], off = [0.0, 0.5], meta = [0.6, 0.35, 0.9]}, bob = 0.14, bob_n = 2.0, sway = 0.05, spine = [21], lean = 0.05, arms = [[31, 32, -1.0, 0.5], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.25, elbow = -0.2, head = [26], nod = 0.06, hit = -0.5},
+	kangaroo = {key = "kangarooR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {duty = 0.3, half = 0.55, drop = 0.1, lift = [0.25, 0.25], curl = [0.9, 0.9], off = [0.0, 0.03]}, hop = 0.55, hz = 1.93, spine = [21], lean = 0.3, arms = [[31, 32, -1.0, 0.0], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.0, elbow = 0.0, head = [26], nod = 0.05, hit = 0.3, tail_b = [78, 79, 80, 81]},
+	goose = {key = "gooseR", chains = [[2, 3, 4, 1], [6, 7, 8, 1]], gait = {duty = 0.4, half = 0.14, drop = 0.01, lift = [0.1, 0.1], curl = [0.8, 0.8], off = [0.0, 0.5]}, bob = 0.02, bob_n = 2.0, sway = 0.16, neck = [10, 11], head = [12], nod = 0.12, hit = -0.9},
 }
-## 웃긴 동작일 때만 바뀌는 걸음 값
-const FUN_GAIT := {human = {lift = [0.62, 0.62], curl = [0.9, 0.9], half = 0.42}, goose = {stride = 1.7}, kangaroo = {duty = 0.22}}
 
 var form: String
 var C: Dictionary
@@ -30,9 +31,11 @@ var _bone: PackedInt32Array # 브라우저판 뼈 번호 -> Godot 뼈 번호
 var _o: Array[Vector3] = [] # 뼈의 쉬는 자리 (모델 좌표)
 var _rest_local: Array[Vector3] = []
 var _e: Array[Vector3] = [] # 이번 프레임의 뼈 회전 (x, y, z)
-var _q := {} # 회전을 사원수로 직접 준 뼈 (거위 날개)
+var _q := {} # 회전을 사원수로 직접 준 뼈 (팔, 거위 날개)
 var _legs: Array = []
 var _root_y := 0.0
+var _cyc := 0.0 # 지금까지의 걸음 수 (소수점 아래 = 걸음 안의 박자)
+var _hz := 0.0 # 지금 초당 걸음 수
 
 
 static func create(form_key: String, world: World, accent: int) -> Rig:
@@ -45,8 +48,6 @@ func _setup(form_key: String, world: World, accent: int) -> void:
 	form = form_key
 	C = RIGC[form_key]
 	gait = (C.gait as Dictionary).duplicate()
-	if RIG_FUN and FUN_GAIT.has(form_key):
-		gait.merge(FUN_GAIT[form_key], true)
 	var scene: PackedScene = load("res://assets/models/%s.glb" % C.key)
 	var inst := scene.instantiate()
 	add_child(inst)
@@ -85,7 +86,12 @@ func _setup(form_key: String, world: World, accent: int) -> void:
 		var E := Vector3(0, 0, _o[e_idx].z)
 		var da := _ang(R, Mi) - _ang(R, E)
 		var bend: float = signf(da) if absf(da) > 0.03 else float(ch[3])
-		_legs.append({root = ch[0], mid = ch[1], foot = ch[2], bend = bend, R = R, E = E, L1 = _len(R, Mi), L2 = _len(Mi, E), r1 = _ang(R, Mi), r2 = _ang(Mi, E)})
+		var leg := {root = ch[0], mid = ch[1], foot = ch[2], toe = -1, bend = bend, R = R, E = E, L1 = _len(R, Mi), L2 = _len(Mi, E), r1 = _ang(R, Mi), r2 = _ang(Mi, E)}
+		if ch.size() > 5: # 발목과 발가락 사이(발등뼈)까지 따로 푸는 다리
+			var An := _o[ch[2]]
+			var To := _o[ch[5]]
+			leg.merge({toe = ch[5], Lc = _len(Mi, An), Lm = _len(An, To), rc = _ang(Mi, An), rm = _ang(An, To), ty = To.y}, true)
+		_legs.append(leg)
 
 
 func _find(n: Node, cls: String) -> Node:
@@ -106,54 +112,104 @@ static func _len(a: Vector3, b: Vector3) -> float:
 	return Vector2(b.y - a.y, b.z - a.z).length()
 
 
-## cyc = 걸음 주기(달린 거리 / 보폭), run = 0..1 달리는 정도, air = 떠 있는지, act = 공격 동작 0..1, t = 시간
-func animate(cyc: float, run: float, air: bool, act: float, t: float) -> void:
+## sp = 모델이 바라보는 쪽으로 실제로 나아간 속도(m/s), run = 0..1 달리는 정도, air = 0..1 떠 있는 높이에 따른 점프 자세, act = 공격 동작 0..1, t = 시간
+func animate(sp: float, dt: float, run: float, air: float, act: float, t: float) -> void:
+	_gait_step(sp, dt, run)
 	for i in _e.size():
 		_e[i] = Vector3.ZERO
 	_q.clear()
+	var cyc := _cyc
 	var w := TAU * cyc
 	var u := fposmod(cyc, 1.0)
+	var bob: float = C.get("bob", 0.0)
+	var bob_n: float = C.get("bob_n", 1.0)
+	var amp := minf(1.0, GAIT_ACC / (bob * pow(TAU * bob_n * _hz, 2.0))) if bob > 0.0 and _hz > 0.0 else 1.0
 	var dy: float = -gait.drop * run
-	var hop: float = C.get("hop_fun", 0.0) if RIG_FUN and C.has("hop_fun") else C.get("hop", 0.0)
-	if hop > 0.0: # 딛을 때 웅크리고, 뜰 때 포물선
-		dy += hop * run * (sin(PI * (u - gait.duty) / (1.0 - gait.duty)) if u > gait.duty else -0.25 * sin(PI * u / gait.duty))
+	if C.has("hop"): # 딛을 때 웅크리고, 뜰 때 포물선
+		dy += C.hop * run * (sin(PI * (u - gait.duty) / (1.0 - gait.duty)) if u > gait.duty else -0.25 * sin(PI * u / gait.duty))
 	else:
-		dy += C.get("bob", 0.0) * run * sin(C.get("bob_n", 1.0) * w + 0.6)
-	_e[0] = Vector3(C.pitch * run * sin(w - 0.8) if C.has("pitch") else 0.0, 0.0, C.sway * run * sin(w) if C.has("sway") else 0.0)
+		dy += bob * run * amp * sin(bob_n * w + 0.6)
+	_e[0] = Vector3(C.get("pitch", 0.0) * run * amp * sin(w - 0.8), 0.0, C.get("sway", 0.0) * run * amp * sin(w))
 	_legs_ik(cyc, run, dy)
 	if C.has("spine"):
 		for i in C.spine:
 			_e[i].x = -C.lean * run - (0.1 * run * sin(w) if C.has("hop") else 0.0)
 	if C.has("arms"):
-		for a in C.arms:
-			var sw := sin(w + a[3] * TAU + PI)
-			_e[a[0]] = Vector3(C.arm_swing * sw * run - act * (1.6 if a[2] > 0.0 else 0.0), 0.0, a[2] * C.arm_down)
-			_e[a[1]].x = -C.elbow * (0.6 + 0.4 * sw) * minf(1.0, run + 0.3)
-	if C.has("wings"):
-		for a in C.wings:
-			var fl: float = 0.9 + 0.7 * sin(t * 26.0) if air else 0.12 * run * (1.0 + sin(2.0 * w)) + act * 1.1
-			_e[a[0]].z = a[2] * fl
-			_e[a[1]].z = a[2] * fl * 0.6
+		var ek: Array = C.get("elbow_k", [0.6, 0.4])
+		for a in C.arms: # 같은 쪽 발이 땅을 차고 떨어질 때 그쪽 팔이 가장 앞에 온다. 팔꿈치는 팔을 내린 뒤의 좌우 축으로 앞으로 굽힌다
+			var sw := cos(w + a[3] * TAU + PI - TAU * gait.duty)
+			_e[a[0]] = Vector3((C.arm_swing * sw + C.get("arm_fwd", 0.0)) * run, 0.0, a[2] * C.arm_down)
+			_q[a[1]] = Quaternion(Vector3(cos(C.arm_down), -a[2] * sin(C.arm_down), 0.0), C.elbow * (ek[0] + ek[1] * sw) * minf(1.0, run + 0.3))
 	if C.has("neck"):
 		for k in C.neck.size():
-			_e[C.neck[k]].x = -0.12 * run + C.nod * run * sin(2.0 * w - k * 0.6) + act * C.hit * 0.5
-	if C.has("head"):
-		for i in C.head:
-			_e[i].x = C.nod * run * sin(C.get("bob_n", 1.0) * w - 1.2) + (C.lean * run * 0.8 if C.has("spine") else 0.0) + act * C.hit
-	if C.has("tail"):
-		for i in C.tail:
-			_e[i].y = 0.3 * sin(t * 5.0)
-	if RIG_FUN:
-		_fun(w, run, t, u)
-		if act != 0.0:
-			for i in C.head:
-				_e[i].x += act * C.hit
-		_legs_ik(cyc, run, dy) # 웃긴 동작이 몸통을 기울인 뒤에 다리를 다시 푼다
+			_e[C.neck[k]].x = -0.12 * run + C.nod * run * amp * sin(2.0 * w - k * 0.6) + act * C.hit * 0.5
+	for i in C.head:
+		_e[i].x = C.nod * run * amp * sin(bob_n * w - 1.2) + (C.lean * run * 0.8 if C.has("spine") else 0.0) + act * C.hit
+	if air > 0.0:
+		_jump_pose(air, t)
 	# 뼈에 적용
 	for i in _e.size():
-		skel.set_bone_pose_rotation(_bone[i], _q[i] if _q.has(i) else Basis.from_euler(_e[i], EULER_ORDER_XYZ).get_rotation_quaternion())
+		skel.set_bone_pose_rotation(_bone[i], _rot(i))
 	var rp := _rest_local[0]
 	skel.set_bone_pose_position(_bone[0], Vector3(rp.x, _root_y + dy, rp.z))
+
+
+func _rot(i: int) -> Quaternion:
+	return _q[i] if _q.has(i) else Basis.from_euler(_e[i], EULER_ORDER_XYZ).get_rotation_quaternion()
+
+
+## 걸음 박자를 속도에 맞춘다: 초당 걸음 수와 발이 땅에 붙은 비율
+func _gait_step(sp: float, dt: float, run: float) -> void:
+	var duty: float = C.gait.duty
+	var a2: float = 2.0 * gait.half * run
+	if C.has("hz"):
+		_hz = C.hz * minf(1.0, sp / 4.0)
+	else:
+		_hz = sp / maxf(maxf(a2 / duty, sp / GAIT_FMAX), 0.05) * minf(1.0, sp / 1.5)
+	_cyc += dt * _hz
+	gait.duty = clampf(a2 * _hz / sp, 0.08, duty) if sp > 0.3 and _hz > 0.0 else duty
+
+
+## 떠 있을 때의 자세 (k = 0..1)
+func _jump_pose(k: float, t: float) -> void:
+	match form:
+		"human": # 두 팔을 비스듬히 위로, 무릎을 당긴다
+			_leg_pose(0, 1.5, 1.9, k)
+			_leg_pose(1, 0.8, 1.6, k)
+			_arm_pose(31, 32, Vector3(-0.7, 0.65, -0.25), Vector3(-0.6, 0.78, -0.2), k)
+			_arm_pose(55, 56, Vector3(0.7, 0.65, -0.25), Vector3(0.6, 0.78, -0.2), k)
+		"kangaroo":
+			_leg_pose(0, 1.3, 1.6, k)
+			_leg_pose(1, 1.3, 1.6, k)
+			_e[C.tail_b[0]].x += 0.5 * k
+		"capybara":
+			_e[0].z *= 1.0 - k
+			_e[4].z *= 1.0 - k
+			for i in 4:
+				_leg_pose(i, 1.3 if i < 2 else -1.2, 0.1, k)
+		"goose": # 접었던 날개를 비틀어 눕히고 옆으로 펴서 퍼덕인다
+			var fl := 0.25 + 0.85 * sin(t * 26.0)
+			for wg in [[14, -1.0], [15, 1.0]]:
+				var sd: float = wg[1]
+				_q[wg[0]] = Quaternion(Vector3.BACK, sd * fl) * Quaternion(Vector3.UP, sd * 1.4) * Quaternion(Vector3.BACK, -sd * 1.5708)
+			_leg_pose(0, -1.0, 0.3, k)
+			_leg_pose(1, -1.0, 0.3, k)
+			_e[10].x = lerpf(_e[10].x, -0.5, k)
+
+
+## 다리 하나를 직접 자세 잡기: 허벅지 각(앞이 +), 무릎 굽힘
+func _leg_pose(i: int, thigh: float, flex: float, k: float) -> void:
+	var L: Dictionary = _legs[i]
+	_e[L.root].x = lerpf(_e[L.root].x, thigh - L.r1, k)
+	_e[L.mid].x = lerpf(_e[L.mid].x, L.r1 - L.r2 - L.bend * flex, k)
+
+
+## 팔 두 마디(윗팔 a, 아래팔 f)를 가리킬 방향으로 맞춘다 (몸통 기준: x 오른쪽, y 위, z 뒤). 쉬는 자세의 팔 방향에서 가장 짧게 도는 회전이라 어깨 살이 덜 꼬인다
+func _arm_pose(a: int, f: int, up_dir: Vector3, fore_dir: Vector3, k: float) -> void:
+	var d := _rest_local[f].normalized()
+	var qa := _rot(a).slerp(Quaternion(d, up_dir.normalized()), k)
+	_q[a] = qa
+	_q[f] = _rot(f).slerp(Quaternion(d, qa.inverse() * fore_dir.normalized()), k)
 
 
 ## 다리 풀이: 걸음 박자에 따라 발 자리를 정하고, 두 마디 다리를 그 자리에 닿게 꺾는다
@@ -179,7 +235,22 @@ func _legs_ik(cyc: float, run: float, dy: float) -> void:
 			fz = a - 2.0 * a * e
 			fy = gait.lift[fi] * sw
 		var rv: Vector3 = b0 * (L.R - o0)
-		var rd: Vector3 = b0i * Vector3(L.R.x - o0.x - rv.x, L.E.y + fy - o0.y - dy - rv.y, L.E.z + fz - o0.z - rv.z)
+		var rd: Vector3 = b0i * Vector3(L.R.x - o0.x - rv.x, L.E.y + fy - o0.y - dy - rv.y, (gait.tz[fi] if gait.has("tz") else L.E.z) + fz - o0.z - rv.z)
+		if L.toe >= 0: # 엉덩이-무릎-발목-발가락 세 마디: 발가락을 땅 목표에 놓고 발등뼈 각을 정한 뒤 나머지 두 마디를 푼다
+			var am: float = gait.meta[0] - gait.meta[1] * fz / gait.half - gait.meta[2] * sw
+			var ay: float = rd.y + L.ty + L.Lm * cos(am)
+			var az: float = rd.z + L.Lm * sin(am)
+			var d3 := minf(Vector2(ay, az).length(), L.L1 + L.Lc - 0.004)
+			var top := atan2(-az, -ay) + acos(clampf((L.L1 * L.L1 + d3 * d3 - L.Lc * L.Lc) / (2.0 * L.L1 * d3), -1.0, 1.0))
+			var knee := acos(clampf((L.L1 * L.L1 + L.Lc * L.Lc - d3 * d3) / (2.0 * L.L1 * L.Lc), -1.0, 1.0))
+			var b1: float = top - L.r1
+			var b2: float = top - (PI - knee) - L.rc
+			var b3: float = am - L.rm
+			_e[L.root] = Vector3(b1, 0.0, 0.0)
+			_e[L.mid].x = b2 - b1
+			_e[L.foot].x = b3 - b2
+			_e[L.toe].x = -b3 * (1.0 - sw) - gait.curl[0] * sw
+			continue
 		var ty := rd.y
 		var tz := rd.z
 		_e[L.root].z = atan2(rd.x, -rd.y)
@@ -193,70 +264,3 @@ func _legs_ik(cyc: float, run: float, dy: float) -> void:
 		_e[L.mid].x = a2 - a1
 		if L.foot >= 0:
 			_e[L.foot].x = -a2 * (1.0 - sw) - gait.curl[fi] * sw
-
-
-func _fun(w: float, run: float, t: float, u: float) -> void:
-	match form:
-		"human":
-			# 사람: 체육 시간 전력 질주. 쭉 편 팔을 머리 위까지 번갈아 치켜들고 (팔은 다리와 반대로 흔든다), 무릎은 가슴까지, 상체는 뒤로 젖힌다
-			for a in C.arms:
-				var sw := sin(w + a[3] * TAU + PI)
-				_e[a[0]] = Vector3(run * (1.0 + 1.9 * sw), 0.0, a[2] * C.arm_down * (1.0 - 0.6 * run * maxf(0.0, sw)))
-				_e[a[1]].x = -0.15 * run
-			_e[21].x = 0.22 * run
-			_e[26].x = -0.3 * run + 0.12 * run * sin(w * 2.0)
-		"rhino":
-			# 코뿔소: 머리를 낮추고 들이받는 돌진. 몸이 시소처럼 까딱이고
-			_e[0].x = 0.08 * run * sin(w)
-			_e[4].x = run * (-0.3 - 0.55 * sin(w + 0.9))
-			_e[5].x = run * 0.3 * sin(w + 0.3)
-			_e[24] = Vector3(-1.9 * run + 0.25 * sin(w * 2.0), 0.5 * sin(t * 9.0) * run, 0.0)
-			_e[25].x = -0.35 * run
-			_e[7].x = 0.5 * run * sin(w * 2.0)
-		"kangaroo":
-			# 캥거루: 스카이콩콩처럼 높이 뛰고, 굵은 꼬리가 다리와 반대로 펌프질한다. 뜬 동안에는 권투 주먹을 번갈아 내지른다
-			var air: float = sin(PI * (u - gait.duty) / (1.0 - gait.duty)) if u > gait.duty else 0.0
-			var tp := sin(w + 0.4)
-			_e[21].x = -(0.55 + 0.15 * tp) * run
-			_e[26].x = 0.55 * run
-			for j in C.tail_b.size():
-				_e[C.tail_b[j]].x = run * (0.28 if j else 0.2) * sin(w + 0.4 - j * 0.5) - (0.0 if j else 0.25 * run)
-			var pn := sin(t * 17.0)
-			_e[31] = Vector3(run * (0.9 + 0.7 * pn * air), 0, 0)
-			_e[55] = Vector3(run * (0.9 - 0.7 * pn * air), 0, 0)
-			_e[32].x = -run * (0.9 - 0.8 * maxf(0.0, pn) * air)
-			_e[56].x = -run * (0.9 - 0.8 * maxf(0.0, -pn) * air)
-		"capybara":
-			# 카피바라: 몸은 물 터는 것처럼 좌우로 마구 구르는데 머리와 머리 위 유자는 수평 그대로다
-			var rl := 0.42 * run * sin(w * 2.0)
-			var pt := 0.12 * run * sin(w - 0.8)
-			_e[0] = Vector3(pt, 0, rl)
-			_e[4] = Vector3(-pt, 0, -rl)
-		"goose":
-			# 거위: 화난 거위의 돌진. 목을 낮게 앞으로 쭉 빼고 뒤뚱거린다
-			_e[0].z = 0.24 * run * sin(w)
-			_e[0].x = -0.25 * run
-			_e[10].x = -0.85 * run + 0.06 * sin(2.0 * w)
-			_e[11].x = -0.35 * run
-			_e[12].x = 0.95 * run + 0.12 * run * sin(t * 22.0)
-			_e[13].x = 0.35 * run * (0.5 + 0.5 * sin(t * 22.0))
-			# 날개: 몸 옆에 접혀 있다가 달리면 비틀어 눕히고 옆으로 펴서 퍼덕인다
-			var k := minf(1.0, run * 2.0)
-			var fl := k * (0.1 + 0.6 * sin(w * 2.0))
-			for wg in [[14, -1.0], [15, 1.0]]:
-				var sd: float = wg[1]
-				_q[wg[0]] = Quaternion(Vector3.BACK, sd * fl) * Quaternion(Vector3.UP, sd * 1.4 * k) * Quaternion(Vector3.BACK, -sd * 1.5708 * k)
-		"trex":
-			# 티라노: 엉덩이가 씰룩이고 꼬리가 채찍처럼 뒤따르며, 쓸모없이 작은 앞발은 혼자 바쁘게 파닥인다
-			var yw := 0.2 * run * sin(w)
-			_e[0].y = yw
-			for j in C.tail_b.size():
-				_e[C.tail_b[j]].y = run * (0.3 if j else 0.25) * sin(w - 0.6 - j * 0.55)
-				_e[C.tail_b[j]].x = 0.04 * run * sin(2.0 * w - j)
-			_e[21].y = -yw * 0.6
-			_e[26].y = -yw * 0.9 - 0.12 * run * sin(w)
-			var f := sin(t * 24.0)
-			_e[31].x = run * (0.5 + 0.6 * f)
-			_e[55].x = run * (0.5 - 0.6 * f)
-			_e[32].x = -run * (0.4 + 0.4 * f)
-			_e[56].x = -run * (0.4 - 0.4 * f)

@@ -23,7 +23,6 @@ var head := 0.0
 var face := 0.0
 var turn_now := 0.0
 var steer_now := 0.0
-var anim := 0.0
 # 드리프트와 가속
 var drifting := false
 var turn_dir := 0.0
@@ -74,7 +73,7 @@ func set_form(key: String) -> void:
 
 func reset() -> void:
 	s = 4.0; u = -5.4; y = 0.0; vy = 0.0; u_vel = 0.0; v = 0.0; lat_v = 0.0; thr = 0.0
-	turn_now = 0.0; steer_now = 0.0; anim = 0.0
+	turn_now = 0.0; steer_now = 0.0
 	drifting = false; turn_dir = 0.0; drift_c = 0.0; drift_in = 0.0; drift_bias_now = 0.0; drift_mix = 0.0
 	skid_t = 0.0; mark_t = 0.0; turbo_t = 0.0; turbo_amt = 0.0; wall_k = 1.0; wall_t = 0.0; scrape_until = 0.0
 	nitro = 0.0; nitro_t = 0.0; trail_t = 0.0; stun = 0.0; immune = 0.0; fall = 0.0; falls = 0; air_t = 0.0
@@ -388,8 +387,15 @@ func _nitro_fx(dt: float) -> void:
 	var gy := Course.ground_h(s, u)
 	var k := minf(1.0, nitro_t / 0.4)
 	for sd in [-1.0, 1.0]:
-		if fx.rand() < dt * 90.0: # 카메라가 4 m 뒤에 있어 불꽃은 2 m 남짓까지만 (더 길면 화면을 덮는다)
-			fx.jet(self, 0x2fa8ff, 0.72 * (0.6 + 0.4 * k), 0.5, sd, 0.22, 0.62)
+		if fx.rand() < dt * 90.0: # 가늘고 긴 불꽃 두 줄기를 몸 양옆으로 벌려 몸을 가리지 않게. 카메라가 4 m 뒤에 있어 2 m 남짓까지만 (더 길면 화면을 덮는다)
+			fx.jet(self, 0x1f8cff, 0.56 * (0.6 + 0.4 * k) * fx.rand(0.85, 1.15), 0.45, sd * 1.5, 0.27, 0.85)
+			if fx.rand() < 0.45: # 불꽃에서 뜯겨 뒤로 흩어지는 각진 조각
+				fx.burst(fx.behind(self, F.len + 0.4, sd * F.half * 0.45, gy + y + 0.7), 1, 0xffffff if fx.rand() < 0.4 else 0x6fd0ff, 0, 0.17, 0.34, 0, null, "spark")
+				var shard = fx.last("spark")
+				if shard:
+					var back := fx.rand(5, 10)
+					var out: float = sd * fx.rand(0.5, 3.5)
+					shard.v = Vector3(-sin(head) * back + cos(head) * out, fx.rand(3, 7), cos(head) * back + sin(head) * out)
 		trail_t -= dt * 0.5
 		if trail_t <= 0.0 and y <= 0.3: # 바닥에 남는 푸른 빛줄기
 			fx.skid(fx.behind(self, F.len * 0.9, sd * F.half * 0.45, gy + 0.12), head, maxf(0.6, v * 0.06), 0.34, 0x7fd4ff, 0.55)

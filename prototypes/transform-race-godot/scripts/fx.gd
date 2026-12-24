@@ -28,13 +28,14 @@ func _ready() -> void:
 	var flat := PackedVector3Array([Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, -0.5)])
 	# 불똥 바늘
 	var needle := Geo.xf(Geo.octa(0.5), Transform3D(Basis.from_scale(Vector3(0.22, 1, 0.22)), Vector3.ZERO))
-	# 불꽃 원뿔: 각진 다섯 모, 단색. 굵은 쪽이 원점, 뾰족한 끝이 +y
+	# 불꽃 원뿔: 각진 다섯 모, 단색. 브라우저판의 실제 모양대로 뾰족한 끝이 원점(분사구), 굵은 쪽이 +y(뒤)
 	var cone := PackedVector3Array()
 	for i in 5:
 		var a0 := TAU * i / 5.0
 		var a1 := TAU * (i + 1) / 5.0
-		cone.append_array([Vector3(sin(a0), 0, cos(a0)) * 0.5, Vector3(sin(a1), 0, cos(a1)) * 0.5, Vector3(0, 1, 0)])
-		cone.append_array([Vector3.ZERO, Vector3(sin(a1), 0, cos(a1)) * 0.5, Vector3(sin(a0), 0, cos(a0)) * 0.5])
+		var c0 := Vector3(sin(a0) * 0.5, 1.0, -cos(a0) * 0.5)
+		var c1 := Vector3(sin(a1) * 0.5, 1.0, -cos(a1) * 0.5)
+		cone.append_array([c0, c1, Vector3.ZERO, Vector3(0, 1, 0), c1, c0])
 	# 번쩍임: 뾰족한 여덟 갈래 별 (카메라를 본다)
 	var star := PackedVector3Array()
 	for i in 16:
@@ -172,16 +173,20 @@ func jet(r: Racer, color: int, size: float, y: float, side: float = 0.0, tilt: f
 	var g = last("glow")
 	if g:
 		g.att = {r = r, off = off, y = y, reach = 0.35 * reach, tilt = tilt, long = reach}
-	var mid := Geo.lin(color).lerp(Color.WHITE, 0.5).linear_to_srgb() # three.js 의 Color.lerp 처럼 선형 값에서 섞는다
-	var mid_hex := (roundi(mid.r * 255.0) << 16) | (roundi(mid.g * 255.0) << 8) | roundi(mid.b * 255.0)
-	# 색 겉불꽃, 옅은 가운데, 흰 속불꽃 세 겹. 뒤에 넣은 것이 위에 그려진다
-	for layer in [[color, 1.18, 0.28], [mid_hex, 0.8, 0.24], [0xffffff, 0.45, 0.17]]:
+	var base := Geo.lin(color) # three.js 처럼 선형 값에서 어둡게 하고 섞는다
+	# 짙은 겉불꽃, 옅은 가운데, 흰 속불꽃 세 겹. 뒤에 넣은 것이 위에 그려진다
+	for layer in [[_hex(base * 0.72), 1.25, 0.28], [_hex(base.lerp(Color.WHITE, 0.4)), 0.82, 0.24], [0xffffff, 0.42, 0.17]]:
 		burst(p, 1, layer[0], 1, size * layer[1], layer[2], 0.1, dir, "flame")
 		var q = last("flame")
 		if q:
 			q.o = dir
 			q.v = Vector3.ZERO
 			q.att = {r = r, off = off, y = y, reach = (0.9 * layer[1] + 0.5) * reach, tilt = tilt, long = reach}
+
+
+static func _hex(linear: Color) -> int:
+	var c := linear.linear_to_srgb()
+	return (roundi(c.r * 255.0) << 16) | (roundi(c.g * 255.0) << 8) | roundi(c.b * 255.0)
 
 
 ## 바퀴 자국 한 토막: 바닥에 누운 띠

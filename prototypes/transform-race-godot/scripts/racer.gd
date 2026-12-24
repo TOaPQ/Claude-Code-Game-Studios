@@ -395,8 +395,8 @@ func _nitro_fx(dt: float) -> void:
 			fx.skid(fx.behind(self, F.len * 0.9, sd * F.half * 0.45, gy + 0.12), head, maxf(0.6, v * 0.06), 0.34, 0x7fd4ff, 0.55)
 	if trail_t <= 0.0:
 		trail_t = 0.04
-	if fx.rand() < dt * 30.0:
-		fx.glow_at(fx.behind(self, F.len + 0.3, 0.0, gy + y + 0.5), 0x4fb8ff, 2.0 + fx.rand(0.6), 0.1)
+	if fx.rand() < dt * 12.0:
+		fx.glow_at(fx.behind(self, F.len + 0.3, 0.0, gy + y + 0.5), 0x4fb8ff, 1.1 + fx.rand(0.4), 0.1)
 	for i in 2: # 옆을 스쳐 지나가는 바람 줄기
 		if fx.rand() < dt * 60.0:
 			var p := fx.behind(self, -fx.rand(10, 26), (-1.0 if fx.rand() < 0.5 else 1.0) * fx.rand(1.6, 5), gy + fx.rand(0.4, 3.2))

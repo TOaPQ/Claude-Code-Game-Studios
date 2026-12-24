@@ -28,24 +28,19 @@ func _ready() -> void:
 	var flat := PackedVector3Array([Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, -0.5)])
 	# 불똥 바늘
 	var needle := Geo.xf(Geo.octa(0.5), Transform3D(Basis.from_scale(Vector3(0.22, 1, 0.22)), Vector3.ZERO))
-	# 불꽃 원뿔: 굵은 쪽이 원점, 뾰족한 끝이 +y. 뿌리는 밝고 끝으로 갈수록 사그라든다
+	# 불꽃 원뿔: 각진 다섯 모, 단색. 굵은 쪽이 원점, 뾰족한 끝이 +y
 	var cone := PackedVector3Array()
-	var cone_c := PackedColorArray()
-	var seg := 10
-	var rings := 3
-	for i in seg:
-		var a0 := TAU * i / seg
-		var a1 := TAU * (i + 1) / seg
-		for k in rings:
-			var y0 := float(k) / rings
-			var y1 := float(k + 1) / rings
-			var r0 := 0.5 * (1.0 - y0)
-			var r1 := 0.5 * (1.0 - y1)
-			var q := [Vector3(sin(a0) * r0, y0, cos(a0) * r0), Vector3(sin(a1) * r0, y0, cos(a1) * r0), Vector3(sin(a1) * r1, y1, cos(a1) * r1), Vector3(sin(a0) * r1, y1, cos(a0) * r1)]
-			for j in [0, 1, 2, 0, 2, 3]:
-				cone.append(q[j])
-				var v := 1.0 - 0.78 * pow(clampf(q[j].y, 0.0, 1.0), 0.8)
-				cone_c.append(Color(v, v, v, 1))
+	for i in 5:
+		var a0 := TAU * i / 5.0
+		var a1 := TAU * (i + 1) / 5.0
+		cone.append_array([Vector3(sin(a0), 0, cos(a0)) * 0.5, Vector3(sin(a1), 0, cos(a1)) * 0.5, Vector3(0, 1, 0)])
+		cone.append_array([Vector3.ZERO, Vector3(sin(a1), 0, cos(a1)) * 0.5, Vector3(sin(a0), 0, cos(a0)) * 0.5])
+	# 번쩍임: 뾰족한 여덟 갈래 별 (카메라를 본다)
+	var star := PackedVector3Array()
+	for i in 16:
+		var a0 := TAU * i / 16.0
+		var a1 := TAU * (i + 1) / 16.0
+		star.append_array([Vector3.ZERO, Vector3(cos(a0), sin(a0), 0) * (0.2 if i % 2 else 0.5), Vector3(cos(a1), sin(a1), 0) * (0.2 if (i + 1) % 2 else 0.5)])
 	_add_kind("chip", Geo.mesh(Geo.box(1, 1, 1)), world.lit({rough = 1.0}), true)
 	_add_kind("mark", Geo.mesh(flat, PackedColorArray(), quad_uv), _fx_mat(false, _streak_tex(), 1.0), false, -2)
 	var disc := PackedVector3Array()
@@ -58,14 +53,15 @@ func _ready() -> void:
 		tone.resize(disc.size())
 		tone.fill(Geo.lin(PUFF_TONE[i]))
 		_add_kind("puff%d" % i, Geo.mesh(disc, tone), _fx_mat(false, null, 1.0), false, 1 - i)
-	_add_kind("flame", Geo.mesh(cone, cone_c), _fx_mat(true, null, 0.85), false, 2)
-	_add_kind("glow", Geo.mesh(quad_xy, PackedColorArray(), quad_uv), _fx_mat(true, _halo_tex(), 1.0), false, 3)
-	_add_kind("spark", Geo.mesh(needle), _fx_mat(true, null, 1.0), false, 3)
+	# 불꽃, 불똥, 번쩍임도 연기처럼 단색 면이다 (빛을 더하는 방식은 쓰지 않는다)
+	_add_kind("flame", Geo.mesh(cone), _fx_mat(false, null, 1.0), false, 2)
+	_add_kind("glow", Geo.mesh(star), _fx_mat(false, null, 1.0), false, 3)
+	_add_kind("spark", Geo.mesh(needle), _fx_mat(false, null, 1.0), false, 3)
 
 
-func _fx_mat(additive: bool, tex: Texture2D, opacity: float) -> ShaderMaterial:
+func _fx_mat(_additive: bool, tex: Texture2D, opacity: float) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = preload("res://shaders/fx_add.gdshader") if additive else preload("res://shaders/fx.gdshader")
+	m.shader = preload("res://shaders/fx.gdshader")
 	m.set_shader_parameter("use_tex", tex != null)
 	if tex:
 		m.set_shader_parameter("tex", tex)
@@ -100,13 +96,6 @@ func _tex_from(fn: Callable) -> ImageTexture:
 			img.set_pixel(x, y, fn.call(x + 0.5, y + 0.5))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
-
-
-func _halo_tex() -> ImageTexture:
-	return _tex_from(func(x: float, y: float) -> Color:
-		var t := minf(1.0, Vector2(x - 64.0, y - 64.0).length() / 64.0)
-		var a := lerpf(1.0, 0.55, t / 0.25) if t < 0.25 else lerpf(0.55, 0.0, (t - 0.25) / 0.75)
-		return Color(1, 1, 1, a))
 
 
 func _streak_tex() -> ImageTexture:
@@ -179,14 +168,14 @@ func jet(r: Racer, color: int, size: float, y: float, side: float = 0.0, tilt: f
 	var yy := Course.ground_h(r.s, r.u) + r.y + y
 	var p := behind(r, F.len, off, yy)
 	var dir := Vector3(-sin(h) * cos(tilt), sin(tilt), cos(h) * cos(tilt))
-	glow_at(p, color, size * 1.7, 0.08)
+	glow_at(p, color, size * 0.55, 0.08)
 	var g = last("glow")
 	if g:
 		g.att = {r = r, off = off, y = y, reach = 0.35 * reach, tilt = tilt, long = reach}
-	var lin := Geo.lin(color) * 0.5
-	var dark := Color(lin.r, lin.g, lin.b).linear_to_srgb()
-	var dark_hex := (int(dark.r * 255.0) << 16) | (int(dark.g * 255.0) << 8) | int(dark.b * 255.0)
-	for layer in [[dark_hex, 1.18, 0.28], [color, 1.0, 0.24], [0xffffff, 0.5, 0.17]]:
+	var mid := Geo.lin(color).lerp(Color.WHITE, 0.5).linear_to_srgb() # three.js 의 Color.lerp 처럼 선형 값에서 섞는다
+	var mid_hex := (roundi(mid.r * 255.0) << 16) | (roundi(mid.g * 255.0) << 8) | roundi(mid.b * 255.0)
+	# 색 겉불꽃, 옅은 가운데, 흰 속불꽃 세 겹. 뒤에 넣은 것이 위에 그려진다
+	for layer in [[color, 1.18, 0.28], [mid_hex, 0.8, 0.24], [0xffffff, 0.45, 0.17]]:
 		burst(p, 1, layer[0], 1, size * layer[1], layer[2], 0.1, dir, "flame")
 		var q = last("flame")
 		if q:
@@ -257,8 +246,8 @@ func update(dt: float, cam_basis: Basis) -> void:
 				b = cam_basis * Basis(Vector3(0, 0, 1), q.rot + (1.0 - k) * 0.6) * Basis.from_scale(Vector3.ONE * sc)
 				al = 0.96
 			"glow":
-				b = cam_basis * Basis.from_scale(Vector3.ONE * (q.size * (0.7 + 0.3 * k)))
-				al = 0.7 * minf(1.0, k * 1.5)
+				b = cam_basis * Basis(Vector3(0, 0, 1), q.rot) * Basis.from_scale(Vector3.ONE * (q.size * 0.62 * pow(minf(1.0, k * 2.2), 0.6)))
+				al = 0.8 # 별 모양이 줄어들며 사라진다
 			"mark":
 				b = Basis(Vector3.UP, th + q.yaw) * Basis.from_scale(Vector3(q.size, 1.0, q.len))
 				al = 0.72 * minf(1.0, k * 2.5)

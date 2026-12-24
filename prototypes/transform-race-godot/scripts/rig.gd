@@ -18,7 +18,7 @@ const RIGC := {
 	capybara = {key = "capybaraR", chains = [[6, 7, -1, 1, 8], [10, 11, -1, 1, 12], [17, 18, -1, -1, 19], [14, 15, -1, -1, 16]], gait = {duty = 0.34, half = 0.2, drop = 0.04, lift = [0.1, 0.1], curl = [0.0, 0.0], off = [0.62, 0.52, 0.0, 0.1]}, bob = 0.035, bob_n = 1.0, pitch = 0.07, head = [4], nod = 0.05, hit = -0.3},
 	human = {key = "humanR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {duty = 0.22, half = 0.5, drop = 0.05, lift = [0.34, 0.34], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.05, bob_n = 2.0, spine = [21], lean = 0.2, arms = [[31, 32, 1.0, 0.5], [55, 56, -1.0, 0.0]], arm_down = 0.72, arm_swing = 0.85, arm_fwd = -0.1, elbow = 1.5, elbow_k = [0.8, 0.2], head = [26], nod = 0.04, hit = 0.2},
 	trex = {key = "trexR", chains = [[3, 4, 5, 1, 3, 6], [12, 13, 15, 1, 12, 16]], gait = {duty = 0.56, half = 1.5, drop = 0.15, lift = [0.7, 0.7], curl = [0.5, 0.5], off = [0.0, 0.5], meta = [0.6, 0.35, 0.9]}, bob = 0.14, bob_n = 2.0, sway = 0.05, spine = [21], lean = 0.05, arms = [[31, 32, -1.0, 0.5], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.25, elbow = -0.2, head = [26], nod = 0.06, hit = -0.5},
-	kangaroo = {key = "kangarooR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {duty = 0.3, half = 0.55, drop = 0.1, lift = [0.25, 0.25], curl = [0.9, 0.9], off = [0.0, 0.03]}, hop = 0.55, hz = 1.93, spine = [21], lean = 0.3, arms = [[31, 32, -1.0, 0.0], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.0, elbow = 0.0, head = [26], nod = 0.05, hit = 0.3, tail_b = [78, 79, 80, 81]},
+	kangaroo = {key = "kangarooR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {duty = 0.3, half = 0.55, drop = 0.1, lift = [0.25, 0.25], curl = [0.9, 0.9], off = [0.0, 0.03]}, hop = 0.55, hz = 1.93, spine = [21], lean = 0.3, arms = [[31, 32, -1.0, 0.0], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.0, elbow = 0.0, head = [26], nod = 0.05, hit = 0.3, tail_b = [78, 79, 80, 81], tail_up = [0.4, 0.4, 0.06]},
 	goose = {key = "gooseR", chains = [[2, 3, 4, 1], [6, 7, 8, 1]], gait = {duty = 0.4, half = 0.14, drop = 0.01, lift = [0.1, 0.1], curl = [0.8, 0.8], off = [0.0, 0.5]}, bob = 0.02, bob_n = 2.0, sway = 0.16, neck = [10, 11], head = [12], nod = 0.12, hit = -0.9},
 }
 
@@ -145,6 +145,10 @@ func animate(sp: float, dt: float, run: float, air: float, act: float, t: float)
 			_e[C.neck[k]].x = -0.12 * run + C.nod * run * amp * sin(2.0 * w - k * 0.6) + act * C.hit * 0.5
 	for i in C.head:
 		_e[i].x = C.nod * run * amp * sin(bob_n * w - 1.2) + (C.lean * run * 0.8 if C.has("spine") else 0.0) + act * C.hit
+	if C.has("tail_up"): # 꼬리를 든 채 몸이 낮아질 때 더 든다
+		var tk := 0.5 + 0.5 * cos(w - PI * gait.duty)
+		for j in C.tail_b.size():
+			_e[C.tail_b[j]].x = run * (C.tail_up[2] * (0.6 + 0.4 * tk) if j else -(C.tail_up[0] + C.tail_up[1] * tk))
 	if air > 0.0:
 		_jump_pose(air, t)
 	# 뼈에 적용

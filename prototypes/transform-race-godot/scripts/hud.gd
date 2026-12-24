@@ -6,6 +6,7 @@ class_name Hud
 extends CanvasLayer
 
 const HP_ON := false
+const WHO_CARD := false
 const INK := Color("2b2433")
 const INK2 := Color("17122b")
 const YEL := Color("ffc928")
@@ -157,7 +158,8 @@ func _draw_hud() -> void:
 		return
 	_draw_ranks()
 	_draw_time_and_lap(W)
-	_draw_who(W, H)
+	if WHO_CARD: # 브라우저판이 2026-12-24 에 오른쪽 캐릭터 카드를 껐다 (CFG.attack.card false)
+		_draw_who(W, H)
 	_draw_pos(H)
 	_draw_gauges(W, H)
 	# 지도 테두리: 먹선 4 + 흰 테 3 (안쪽은 _mini_mask 가 그린다)

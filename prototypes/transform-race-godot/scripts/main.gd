@@ -11,7 +11,7 @@ const KEYMAP := {
 }
 const SAVE_PATH := "user://settings.cfg"
 
-const FOV_LIVE := false
+const FOV_LIVE := true
 
 var world: World
 var fx: Fx
@@ -297,8 +297,8 @@ func _render(dt: float, inp: Dictionary) -> void:
 	fov_kick = maxf(0.0, fov_kick - dt * 2.2)
 	var boost_fov: float = Cfg.NITRO.fov * minf(1.0, pl.nitro_t / 0.5) if pl.nitro_t > 0.0 else (Cfg.NITRO.fov * 0.4 if pl.turbo_t > 0.0 else 0.0)
 	var fov: float = C.fov + sp * C.fov_fast + boost_fov - fov_kick * 5.0
-	# 브라우저판은 이 줄이 주석 안에 들어가 있어서 시야각이 실제로는 62도에서 변하지 않는다 (2026-12-24 에 재서 확인).
-	# 비교판과 같은 화면이 되도록 여기서도 꺼 둔다. FOV_LIVE 를 true 로 바꾸면 속도와 부스터에 따라 넓어진다.
+	# 속도와 부스터에 따라 시야가 넓어진다. 브라우저판은 이 줄이 주석에 묻혀 꺼져 있었고 (2026-12-24 확인) 그쪽도 되살리는 중.
+	# FOV_LIVE 를 false 로 두면 62도에 고정된다.
 	if FOV_LIVE:
 		cam.fov = lerpf(cam.fov, fov, 1.0 - exp(-(9.0 if pl.nitro_t > 0.0 else 5.0) * dt))
 	else:

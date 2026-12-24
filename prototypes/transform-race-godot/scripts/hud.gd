@@ -12,7 +12,7 @@ const INK2 := Color("17122b")
 const YEL := Color("ffc928")
 const WHITE := Color.WHITE
 const RANK_COLORS := [Color("ffc928"), Color("8fe0ff"), Color("ff9a4d"), Color("ff6b7d")]
-const OUTLINE_K := 2.0
+const OUTLINE_K := 4.0 # Godot 의 글자 테두리 값 1 은 화면에서 약 0.25px (2026-12-25 브라우저판 화면과 겹쳐 재서 고침)
 const MINI := {size = 200.0, range = 52.0, back = 0.68}
 
 var font: Font = preload("res://assets/fonts/Bagel.woff2")
@@ -20,6 +20,7 @@ var tex_heart: Texture2D = preload("res://assets/ui/heart.png")
 var tex_bolt: Texture2D = preload("res://assets/ui/bolt.png")
 var tex_flag: Texture2D = preload("res://assets/ui/flag.png")
 var tex_me: Texture2D = preload("res://assets/ui/portrait_human.png")
+var tex_me_white: Texture2D # 같은 모양을 흰색으로 채운 것 (흰 겉테용)
 
 var msg_text := ""
 var msg_color := Color.WHITE
@@ -36,6 +37,7 @@ var _mini_road: Control
 
 
 func _ready() -> void:
+	tex_me_white = _white_shape(tex_me)
 	_mini_mask = Control.new()
 	_mini_mask.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mini_mask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
@@ -50,6 +52,17 @@ func _ready() -> void:
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_canvas.draw.connect(_draw_hud)
 	add_child(_canvas)
+
+
+static func _white_shape(tex: Texture2D) -> Texture2D:
+	var img := tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	for y in img.get_height():
+		for x in img.get_width():
+			img.set_pixel(x, y, Color(1, 1, 1, img.get_pixel(x, y).a))
+	return ImageTexture.create_from_image(img)
 
 
 func show_msg(text: String, color: Color) -> void:
@@ -185,10 +198,12 @@ func _draw_ranks() -> void:
 	var top := 18.0 * z
 	var h := 60.0 * z
 	_text("1", 36.0 * z, _baseline(top, h, roundi(30.0 * z)), 30.0, 1, YEL, 7.0)
-	# 지금 모습 그림: 80 x 60 칸 안에 비율대로, 아래에 붙여서. 먹선 2px 를 네 방향으로 두른다
+	# 지금 모습 그림: 80 x 60 칸 안에 비율대로, 아래에 붙여서. 먹선 2px, 그 밖에 흰 겉테 2px 를 두른다
 	var ih := 60.0 * z
 	var iw := ih * tex_me.get_width() / tex_me.get_height()
 	var r := Rect2(Vector2(60.0 * z + (80.0 * z - iw) * 0.5, top), Vector2(iw, ih))
+	for i in 16:
+		_canvas.draw_texture_rect(tex_me_white, Rect2(r.position + Vector2.from_angle(TAU * i / 16.0) * 4.3 * z, r.size), false)
 	for o in [Vector2(2, 0), Vector2(-2, 0), Vector2(0, 2), Vector2(0, -2), Vector2(2, 2), Vector2(-2, 2), Vector2(2, -2), Vector2(-2, -2)]:
 		_canvas.draw_texture_rect(tex_me, Rect2(r.position + o * z, r.size), false, INK2)
 	_canvas.draw_texture_rect(tex_me, r, false)

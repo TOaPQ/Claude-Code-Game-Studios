@@ -4,10 +4,10 @@
 extends Node3D
 
 const KEYMAP := {
-	arrows = {name = "방향키형", up = [KEY_UP], down = [KEY_DOWN], left = [KEY_LEFT], right = [KEY_RIGHT], drift = [KEY_SHIFT], boost = [KEY_SPACE], skill = [KEY_A], look = [KEY_Q],
-		hint = "방향키 달리기   Shift 꾹 + 방향키 드리프트 (떼면 가속)   Space 부스터   A 점프\n출발 신호 직후 ↑ 로켓 출발"},
-	wasd = {name = "WASD형", up = [KEY_W], down = [KEY_S], left = [KEY_A], right = [KEY_D], drift = [KEY_SPACE], boost = [KEY_SHIFT], skill = [KEY_E, KEY_L], look = [KEY_Q],
-		hint = "WASD 달리기   Space 꾹 + A D 드리프트 (떼면 가속)   Shift 부스터   E 점프\n출발 신호 직후 W 로켓 출발"},
+	arrows = {name = "방향키형", up = [KEY_UP], down = [KEY_DOWN], left = [KEY_LEFT], right = [KEY_RIGHT], drift = [KEY_SHIFT], boost = [KEY_W], skill = [KEY_SPACE], look = [KEY_Q],
+		hint = "방향키 달리기   Shift 꾹 + 방향키 드리프트 (떼면 가속)   Space 점프   W 부스터\n출발 신호 직후 ↑ 로켓 출발"},
+	wasd = {name = "WASD형", up = [KEY_W], down = [KEY_S], left = [KEY_A], right = [KEY_D], drift = [KEY_SHIFT], boost = [KEY_E], skill = [KEY_SPACE], look = [KEY_Q],
+		hint = "WASD 달리기   Shift 꾹 + A D 드리프트 (떼면 가속)   Space 점프   E 부스터\n출발 신호 직후 W 로켓 출발"},
 }
 const SAVE_PATH := "user://settings.cfg"
 
@@ -225,7 +225,7 @@ func _step(dt: float, inp: Dictionary) -> void:
 func _pose(dt: float) -> void:
 	var F := pl.F
 	# 드리프트 중에는 몸이 진행 방향보다 안쪽으로 틀어진다
-	var d := wrapf(pl.head + pl.drift_mix * pl.turn_dir * (0.75 + pl.drift_in * 0.2) - pl.face, -PI, PI)
+	var d := wrapf(pl.head + pl.drift_mix * pl.turn_dir * (Cfg.DRIFT_FEEL.yaw + pl.drift_in * 0.2) - pl.face, -PI, PI)
 	pl.face += d * (1.0 - exp(-14.0 * dt))
 	var wp := pl.world_pos()
 	body.transform = Transform3D(Basis(Vector3.UP, Course.theta(wp) - pl.face), Course.warp(wp))
@@ -241,8 +241,14 @@ func _pose(dt: float) -> void:
 	var rx := 0.0
 	var rz := -pl.steer_now * 0.12
 	var py := 0.0
+	# 생물의 부스터와 미니 터보: 몸을 앞으로 숙이고 힘껏 달린다
+	var lean := 0.0
+	if pl.living() and pl.stun <= 0.0:
+		lean = Cfg.LEAN.nitro if pl.nitro_t > 0.0 else (Cfg.LEAN.turbo if pl.turbo_t > 0.0 else 0.0)
+	pl.lean_f = lerpf(pl.lean_f, lean, 1.0 - exp(-8.0 * dt))
+	rx -= pl.lean_f
 	if pl.drift_mix > 0.01 and pl.stun <= 0.0:
-		rz -= pl.turn_dir * 0.3 * pl.drift_mix
+		rz -= pl.turn_dir * Cfg.DRIFT_FEEL.roll * pl.drift_mix
 		rx -= 0.08 * pl.drift_mix
 	if pl.stun > 0.0 or pl.fall > 0.0:
 		rx += (pl.fall if pl.fall > 0.0 else pl.stun) * 9.0
@@ -268,8 +274,9 @@ func _render(dt: float, inp: Dictionary) -> void:
 	var cd: float = C.back + _cam_back * C.back_big - sp * 1.1
 	var chh: float = C.up + _cam_back * C.up_big - sp * 0.45
 	# 카메라는 달리는 방향 뒤를 따라 돈다
-	var d := wrapf(pl.head - _cam_ang, -PI, PI)
-	_cam_ang = pl.head if not _cam_init else _cam_ang + d * (1.0 - exp(-4.5 * dt))
+	var want_ang: float = pl.head + pl.drift_mix * pl.turn_dir * Cfg.DRIFT_FEEL.cam_turn # 드리프트 중에는 굽은 쪽을 본다
+	var d := wrapf(want_ang - _cam_ang, -PI, PI)
+	_cam_ang = want_ang if not _cam_init else _cam_ang + d * (1.0 - exp(-4.5 * dt))
 	var lb: bool = inp.get("look", false)
 	if lb != _look_prev:
 		_look_prev = lb
@@ -298,7 +305,7 @@ func _render(dt: float, inp: Dictionary) -> void:
 		shake = maxf(0.0, shake - dt * 1.6)
 		cp.x += (randf() - 0.5) * shake * 0.7
 		cp.y += (randf() - 0.5) * shake * 0.7
-	_roll = lerpf(_roll, -pl.turn_now * 0.025 * minf(1.0, absf(pl.v) / 12.0) - pl.drift_mix * pl.turn_dir * 0.05, 1.0 - exp(-5.0 * dt))
+	_roll = lerpf(_roll, -pl.turn_now * 0.025 * minf(1.0, absf(pl.v) / 12.0) - pl.drift_mix * pl.turn_dir * Cfg.DRIFT_FEEL.cam_roll, 1.0 - exp(-5.0 * dt))
 	# 곧은 좌표에서 정한 자리와 보는 쪽을 고리 위로 옮긴다
 	var th := Course.theta(cp)
 	var dir := (_cam_look - cp).rotated(Vector3.UP, th)

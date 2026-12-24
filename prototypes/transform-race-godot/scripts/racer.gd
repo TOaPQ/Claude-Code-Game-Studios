@@ -40,6 +40,7 @@ var scrape_until := 0.0
 var nitro := 0.0
 var nitro_t := 0.0
 var trail_t := 0.0
+var lean_f := 0.0 # 앞으로 숙인 각도 (그림용)
 # 그 밖
 var stun := 0.0
 var immune := 0.0
@@ -76,7 +77,7 @@ func reset() -> void:
 	turn_now = 0.0; steer_now = 0.0
 	drifting = false; turn_dir = 0.0; drift_c = 0.0; drift_in = 0.0; drift_bias_now = 0.0; drift_mix = 0.0
 	skid_t = 0.0; mark_t = 0.0; turbo_t = 0.0; turbo_amt = 0.0; wall_k = 1.0; wall_t = 0.0; scrape_until = 0.0
-	nitro = 0.0; nitro_t = 0.0; trail_t = 0.0; stun = 0.0; immune = 0.0; fall = 0.0; falls = 0; air_t = 0.0
+	nitro = 0.0; nitro_t = 0.0; trail_t = 0.0; lean_f = 0.0; stun = 0.0; immune = 0.0; fall = 0.0; falls = 0; air_t = 0.0
 	skill_held = false; finished = false; finish_t = 0.0; lap = 1
 	stats = {drifts = 0, turbos = 0, nitros = 0, scrape = 0.0}
 	head = atan(Course.dcx(s))
@@ -87,14 +88,22 @@ func world_pos() -> Vector3:
 	return Course.P(s, u, Course.ground_h(s, u) + y)
 
 
+## 생물은 불꽃을 내지 않는다
+func living() -> bool:
+	return form in Cfg.LIVING
+
+
 ## 짧은 가속 (드리프트, 출발)
 func turbo(t: Array) -> void:
 	turbo_amt = maxf(turbo_amt if turbo_t > 0.0 else 0.0, t[0])
 	turbo_t = maxf(turbo_t, t[1])
 	var p := world_pos() + Vector3(0, 0.4, 0)
 	var K := Fx.body_scale(F)
-	fx.burst(p, 14, 0xffb23a, 8, 0.2 * K, 0.4, 1.0, null, "spark")
-	fx.burst(p, 3, 0xfff2d8, 5, 0.16 * K, 0.35, 1.0, null, "puff")
+	if living():
+		fx.burst(p, 7, fx.dust_color, 6, 0.24 * K, 0.45, 0.25, null, "puff")
+	else:
+		fx.burst(p, 14, 0xffb23a, 8, 0.2 * K, 0.4, 1.0, null, "spark")
+		fx.burst(p, 3, 0xfff2d8, 5, 0.16 * K, 0.35, 1.0, null, "puff")
 	sfx.beep("sawtooth", 300, 900, 0.25, 0.1)
 	game.shake = maxf(game.shake, 0.12)
 	stats.turbos += 1
@@ -114,6 +123,20 @@ func try_nitro() -> bool:
 		return false
 	nitro = 0.0
 	nitro_t = Cfg.NITRO.time
+	if living(): # 발 양옆에서 흙먼지가 확 인다
+		for sd in [-1.0, 1.0]:
+			fx.burst(fx.behind(self, F.len * 0.6, sd * F.half, Course.ground_h(s, u) + y + 0.12), 4, fx.dust_color, 4, 0.3 * Fx.body_scale(F), 0.5, 0.25, null, "puff")
+	else:
+		_ignite_fx()
+	sfx.fire()
+	game.shake = maxf(game.shake, 0.45)
+	game.fov_kick = 1.0
+	stats.nitros += 1
+	return true
+
+
+## 부스터가 터지는 순간의 불꽃 (생물이 아닌 모습만)
+func _ignite_fx() -> void:
 	var gy := Course.ground_h(s, u) + y
 	var K := Fx.body_scale(F)
 	var p := fx.behind(self, F.len + 0.5, 0.0, gy + 0.3)
@@ -132,11 +155,6 @@ func try_nitro() -> bool:
 		var q = fx.last("puff")
 		if q:
 			q.v = Vector3(cos(head) * cos(a) * 7.0, sin(a) * 1.2, sin(head) * cos(a) * 7.0)
-	sfx.fire()
-	game.shake = maxf(game.shake, 0.45)
-	game.fov_kick = 1.0
-	stats.nitros += 1
-	return true
 
 
 func try_jump() -> bool:
@@ -185,6 +203,9 @@ func step(dt: float, inp: Dictionary) -> void:
 		# 버튼 드리프트 (마리오 카트, 카트라이더 방식): 방향키를 누른 채 드리프트 키를 누르고 있는 동안 모이고, 떼면 모은 만큼 터진다
 		if not drifting and dk and turn != 0.0 and fast:
 			drifting = true; turn_dir = turn; drift_c = 0.0; skid_t = 0.0
+			if y <= 0.001: # 폴짝 뛰며 시작한다
+				vy = Cfg.DRIFT_FEEL.hop
+				y = 0.01
 			sfx.beep("square", 420, 640, 0.07, 0.06)
 			fx.burst(fx.behind(self, F.len * 0.7, -turn * F.half, Course.ground_h(s, u) + 0.25), 4, 0xf6f1e6, 3, 0.3 * Fx.body_scale(F), 0.45, 0.3, null, "puff")
 		if drifting and (not dk or not fast):
@@ -240,14 +261,17 @@ func step(dt: float, inp: Dictionary) -> void:
 		if turbo_t > 0.0:
 			turbo_t -= dt
 			for sd in [-1.0, 1.0]:
-				if fx.rand() < dt * 55.0:
+				if living():
+					if y <= 0.3 and fx.rand() < dt * 22.0:
+						fx.burst(fx.behind(self, F.len * 0.8, sd * F.half * 0.9, Course.ground_h(s, u) + 0.1), 1, fx.dust_color, 2.5, 0.2 * Fx.body_scale(F), 0.4, 0.2, null, "puff")
+				elif fx.rand() < dt * 55.0:
 					fx.jet(self, 0xff8a1a, 0.36 * Fx.body_scale(F), 0.38, sd)
 		if wall_t > 0.0:
 			wall_t -= dt
 			wall_k = maxf(R.wall_floor_slow if F.turn < 1.0 else R.wall_floor, wall_k - R.wall_decay * dt)
 		else:
 			wall_k = minf(1.0, wall_k + R.wall_back * dt)
-	v += clampf(target - v, -40.0 * dt, 18.0 * dt)
+	v += clampf(target - v, -40.0 * dt, F.accel * dt)
 	if running: # 부스터 게이지
 		if nitro_t <= 0.0 and v > top * 0.6 and stun <= 0.0:
 			nitro = minf(1.0, nitro + dt / Cfg.NITRO.fill_slow)
@@ -341,7 +365,10 @@ func _drift_step(dt: float, turn: float) -> void:
 		sfx.beep("square", 560 + tier * 160, 840 + tier * 240, 0.08, 0.08)
 		for sd in [-1.0, 1.0]:
 			fx.glow_at(rear.call(sd, 0.2), R.sparks[tier], 1.2 * K, 0.18)
-			fx.burst(rear.call(sd, 0.2), 12, R.sparks[tier], 7, 0.1, 0.35, 1.1, null, "spark")
+			if living():
+				fx.burst(rear.call(sd, 0.15), 4, R.sparks[tier], 4, 0.2 * K, 0.4, 0.3, null, "puff")
+			else:
+				fx.burst(rear.call(sd, 0.2), 12, R.sparks[tier], 7, 0.1, 0.35, 1.1, null, "spark")
 	skid_t -= dt
 	if skid_t <= 0.0 and y <= 0.05:
 		skid_t = 0.16
@@ -356,22 +383,23 @@ func _drift_step(dt: float, turn: float) -> void:
 			if tier > 0:
 				if fx.rand() < dt * 55.0: # 바퀴 닿는 곳이 단계 색으로 빛난다
 					fx.glow_at(rear.call(sd, 0.12), R.sparks[tier], (0.34 + tier * 0.1 + fx.rand(0.14)) * K, 0.07)
-				if fx.rand() < dt * (90.0 + tier * 40.0): # 작고 많은 불똥이 뒤 바깥으로 튄다
+				if not living() and fx.rand() < dt * (90.0 + tier * 40.0): # 작고 많은 불똥이 뒤 바깥으로 튄다
 					fx.burst(rear.call(sd, 0.12), 1, 0xffffff if fx.rand() < 0.35 else R.sparks[tier], 5 + tier, 0.1 + tier * 0.015, 0.26 + tier * 0.04, 1.4, null, "spark")
 					var q = fx.last("spark")
 					if q:
 						q.v.x += (bx * 1.2 + sd * ox * 0.5) * 2.2
 						q.v.z += (bz * 1.2 + sd * oz * 0.5) * 2.2
-			if fx.rand() < dt * 20.0: # 타이어 연기: 미끄러지는 뒷바퀴가 닿은 자리에서 생겨 몸의 뒤로 밀려난다
+			if fx.rand() < dt * Cfg.DRIFT_FEEL.dust: # 흙먼지: 미끄러지는 뒷발이 닿은 자리에서 생겨 커브 바깥쪽으로 날린다
 				var smoke := 0xf6f1e6
 				if tier > 0:
-					var c := Geo.lin(0xf6f1e6).lerp(Geo.lin(R.sparks[tier]), 0.22).linear_to_srgb()
+					var c := Geo.lin(0xf6f1e6).lerp(Geo.lin(R.sparks[tier]), Cfg.DRIFT_FEEL.tint).linear_to_srgb()
 					smoke = (int(c.r * 255.0) << 16) | (int(c.g * 255.0) << 8) | int(c.b * 255.0)
 				fx.burst(rear.call(sd, 0.12, 1.05), 1, smoke, 0.6, 0.26 * K, 0.6, 0.15, null, "puff")
 				var q = fx.last("puff")
 				if q:
-					q.v.x += bx * 3.4
-					q.v.z += bz * 3.4
+					q.v.x += bx * 3.0 - turn_dir * ox * Cfg.DRIFT_FEEL.dust_out
+					q.v.z += bz * 3.0 - turn_dir * oz * Cfg.DRIFT_FEEL.dust_out
+					q.v.y += 1.2
 
 
 func _tier(c: float) -> int:
@@ -387,6 +415,14 @@ func _nitro_fx(dt: float) -> void:
 	var gy := Course.ground_h(s, u)
 	var k := minf(1.0, nitro_t / 0.4)
 	for sd in [-1.0, 1.0]:
+		if living(): # 불꽃 대신 발밑에서 흙먼지가 뒤 바깥으로 날린다
+			if y <= 0.3 and fx.rand() < dt * 34.0:
+				fx.burst(fx.behind(self, F.len * 0.8, sd * F.half * 0.9, gy + 0.1), 1, fx.dust_color, 1.5, 0.24 * Fx.body_scale(F), 0.5, 0.2, null, "puff")
+				var dust = fx.last("puff")
+				if dust:
+					dust.v.x += -sin(head) * 4.0 + cos(head) * sd * 2.2
+					dust.v.z += cos(head) * 4.0 + sin(head) * sd * 2.2
+			continue
 		if fx.rand() < dt * 90.0: # 가늘고 긴 불꽃 두 줄기를 몸 양옆으로 벌려 몸을 가리지 않게. 카메라가 4 m 뒤에 있어 2 m 남짓까지만 (더 길면 화면을 덮는다)
 			fx.jet(self, 0x1f8cff, 0.56 * Fx.body_scale(F) * (0.6 + 0.4 * k) * fx.rand(0.85, 1.15), 0.45, sd * 1.5, 0.27, 0.85)
 			if fx.rand() < 0.45: # 불꽃에서 뜯겨 뒤로 흩어지는 각진 조각
@@ -401,7 +437,7 @@ func _nitro_fx(dt: float) -> void:
 			fx.skid(fx.behind(self, F.len * 0.9, sd * F.half * 0.45, gy + 0.12), head, maxf(0.6, v * 0.06), 0.34, 0x7fd4ff, 0.55)
 	if trail_t <= 0.0:
 		trail_t = 0.04
-	if fx.rand() < dt * 8.0:
+	if not living() and fx.rand() < dt * 8.0:
 		fx.glow_at(fx.behind(self, F.len + 0.4, 0.0, gy + y + 0.3), 0x4fb8ff, (0.6 + fx.rand(0.2)) * Fx.body_scale(F), 0.1)
 	for i in 2: # 옆을 스쳐 지나가는 바람 줄기
 		if fx.rand() < dt * 60.0:

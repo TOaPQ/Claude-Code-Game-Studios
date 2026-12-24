@@ -397,8 +397,14 @@ func _build_scenery() -> void:
 	_multi(Geo.mesh(quad), band_mat, bands, false)
 
 
+## 굽잇길 빨간 화살표 판. 화살표가 많으면 헷갈린다는 의견에 따라 브라우저판의 noCurveSigns 처럼 끔. true 면 다시 나온다
+const CURVE_SIGNS := false
+
+
 ## 가장 급한 굽이 바깥쪽에 빨간 화살표 판 (능선과 협곡에는 세우지 않는다)
 func _build_signs() -> void:
+	if not CURVE_SIGNS:
+		return
 	var texs := [_chevron(1), _chevron(-1)]
 	var w := 1.8
 	var h := 0.675

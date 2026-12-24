@@ -7,14 +7,15 @@ class_name Rig
 extends Node3D
 
 const RIG_FUN := true
-## chains: 다리마다 [뿌리 뼈, 가운데 관절 뼈, 발 뼈(없으면 -1), 꺾이는 쪽]. gait: stride = 한 걸음 주기에 가는 거리(m), duty = 발이 땅에 붙은 비율, off = 다리별 박자
+## 뼈 번호는 2026-12-24 에 승인된 실사 기반 모델 것이다 (코뿔소는 꼬리 뼈, 거위는 날개 뼈가 없다).
+## chains: 다리마다 [뿌리 뼈, 가운데 관절 뼈, 발 뼈(없으면 -1), 꺾이는 쪽, (있으면) 발끝 앞뒤 자리를 잴 뼈]. gait: stride = 한 걸음 주기에 가는 거리(m), duty = 발이 땅에 붙은 비율, off = 다리별 박자
 const RIGC := {
-	rhino = {key = "rhinoR", chains = [[23, 24, -1, 1], [27, 28, -1, 1], [25, 26, -1, -1], [29, 30, -1, -1]], gait = {stride = 4.6, duty = 0.42, half = 0.62, drop = 0.03, lift = [0.26, 0.26], curl = [0.0, 0.0], off = [0.5, 0.0, 0.0, 0.5]}, bob = 0.04, bob_n = 2.0, head = [9], nod = 0.05, tail = [3], hit = -0.35},
-	capybara = {key = "capybaraR", chains = [[13, 14, -1, 1], [17, 18, -1, 1], [15, 16, -1, -1], [19, 20, -1, -1]], gait = {stride = 3.6, duty = 0.34, half = 0.2, drop = 0.01, lift = [0.1, 0.1], curl = [0.0, 0.0], off = [0.62, 0.52, 0.0, 0.1]}, bob = 0.035, bob_n = 1.0, pitch = 0.07, head = [2], nod = 0.05, hit = -0.3},
+	rhino = {key = "rhinoR", chains = [[9, 10, 11, 1], [13, 14, 15, 1], [17, 18, 19, -1], [21, 22, 23, -1]], gait = {stride = 4.6, duty = 0.42, half = 0.62, drop = 0.03, lift = [0.26, 0.26], curl = [0.0, 0.0], off = [0.5, 0.0, 0.0, 0.5]}, bob = 0.04, bob_n = 2.0, head = [4], nod = 0.05, hit = -0.35},
+	capybara = {key = "capybaraR", chains = [[6, 7, 8, 1], [10, 11, 12, 1], [17, 18, 19, -1], [14, 15, 16, -1]], gait = {stride = 3.6, duty = 0.34, half = 0.2, drop = 0.01, lift = [0.1, 0.1], curl = [0.0, 0.0], off = [0.62, 0.52, 0.0, 0.1]}, bob = 0.035, bob_n = 1.0, pitch = 0.07, head = [4], nod = 0.05, hit = -0.3},
 	human = {key = "humanR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {stride = 4.0, duty = 0.34, half = 0.5, drop = 0.05, lift = [0.34, 0.34], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.05, bob_n = 2.0, spine = [21], lean = 0.2, arms = [[31, 32, 1.0, 0.5], [55, 56, -1.0, 0.0]], arm_down = 0.72, arm_swing = 0.9, elbow = 1.1, head = [26], nod = 0.04, hit = 0.2},
-	trex = {key = "trexR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {stride = 9.0, duty = 0.45, half = 1.3, drop = 0.15, lift = [0.9, 0.9], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.14, bob_n = 2.0, sway = 0.05, spine = [21], lean = 0.05, arms = [[31, 32, -1.0, 0.5], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.25, elbow = 0.2, head = [26], nod = 0.06, hit = -0.5, tail_b = [78, 79, 80, 81, 82]},
+	trex = {key = "trexR", chains = [[3, 4, 5, 1, 3], [12, 13, 15, 1, 12]], gait = {stride = 9.0, duty = 0.45, half = 1.3, drop = 0.15, lift = [0.9, 0.9], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.14, bob_n = 2.0, sway = 0.05, spine = [21], lean = 0.05, arms = [[31, 32, -1.0, 0.5], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.25, elbow = 0.2, head = [26], nod = 0.06, hit = -0.5, tail_b = [78, 79, 80, 81, 82]},
 	kangaroo = {key = "kangarooR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {stride = 7.5, duty = 0.3, half = 0.55, drop = 0.1, lift = [0.25, 0.25], curl = [0.9, 0.9], off = [0.0, 0.03]}, hop = 0.55, hop_fun = 0.95, spine = [21], lean = 0.3, arms = [[31, 32, -1.0, 0.0], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.12, elbow = 0.0, head = [26], nod = 0.05, hit = 0.3, tail_b = [78, 79, 80, 81]},
-	goose = {key = "gooseR", chains = [[12, 13, 14, 1], [16, 17, 18, 1]], gait = {stride = 3.4, duty = 0.4, half = 0.14, drop = 0.01, lift = [0.1, 0.1], curl = [0.8, 0.8], off = [0.0, 0.5]}, bob = 0.02, bob_n = 2.0, sway = 0.16, wings = [[7, 8, -1.0], [9, 10, 1.0]], neck = [2, 3], head = [4], nod = 0.12, hit = -0.9},
+	goose = {key = "gooseR", chains = [[2, 3, 4, 1], [6, 7, 8, 1]], gait = {stride = 3.4, duty = 0.4, half = 0.14, drop = 0.01, lift = [0.1, 0.1], curl = [0.8, 0.8], off = [0.0, 0.5]}, bob = 0.02, bob_n = 2.0, sway = 0.16, neck = [10, 11], head = [12], nod = 0.12, hit = -0.9},
 }
 ## 웃긴 동작일 때만 바뀌는 걸음 값
 const FUN_GAIT := {human = {lift = [0.62, 0.62], curl = [0.9, 0.9], half = 0.42}, goose = {stride = 1.7}, kangaroo = {duty = 0.22}}
@@ -78,7 +79,7 @@ func _setup(form_key: String, world: World, accent: int) -> void:
 	for ch in C.chains:
 		var R := _o[ch[0]]
 		var Mi := _o[ch[1]]
-		var e_idx: int = ch[2] if ch[2] >= 0 else ch[1]
+		var e_idx: int = ch[4] if ch.size() > 4 else (ch[2] if ch[2] >= 0 else ch[1])
 		var E := Vector3(0, 0, _o[e_idx].z)
 		_legs.append({root = ch[0], mid = ch[1], foot = ch[2], bend = float(ch[3]), R = R, E = E, L1 = _len(R, Mi), L2 = _len(Mi, E), r1 = _ang(R, Mi), r2 = _ang(Mi, E)})
 
@@ -192,15 +193,10 @@ func _fun(w: float, run: float, t: float, u: float) -> void:
 			_e[21].x = 0.22 * run
 			_e[26].x = -0.3 * run + 0.12 * run * sin(w * 2.0)
 		"rhino":
-			# 코뿔소: 머리를 낮추고 들이받는 돌진. 몸이 시소처럼 까딱이고, 꼬리가 꼿꼿이 선다
+			# 코뿔소: 머리를 낮추고 들이받는 돌진. 몸이 시소처럼 까딱이고
 			_e[0].x = 0.2 * run * sin(w)
-			_e[9].x = run * (-0.3 - 0.55 * sin(w + 0.9))
-			_e[10].x = run * 0.3 * sin(w + 0.3)
-			_e[3] = Vector3(-1.9 * run + 0.25 * sin(w * 2.0), 0.5 * sin(t * 9.0) * run, 0.0)
-			_e[13].z = 0.0
-			_e[15].z = 0.0
-			_e[13].x = 0.5 * run * sin(w * 2.0)
-			_e[15].x = 0.5 * run * sin(w * 2.0)
+			_e[4].x = run * (-0.3 - 0.55 * sin(w + 0.9))
+			_e[5].x = run * 0.3 * sin(w + 0.3)
 		"kangaroo":
 			# 캥거루: 스카이콩콩처럼 높이 뛰고, 굵은 꼬리가 다리와 반대로 펌프질한다. 뜬 동안에는 권투 주먹을 번갈아 내지른다
 			var air: float = sin(PI * (u - gait.duty) / (1.0 - gait.duty)) if u > gait.duty else 0.0
@@ -219,21 +215,15 @@ func _fun(w: float, run: float, t: float, u: float) -> void:
 			var rl := 0.42 * run * sin(w * 2.0)
 			var pt := 0.12 * run * sin(w - 0.8)
 			_e[0] = Vector3(pt, 0, rl)
-			_e[1] = Vector3.ZERO
-			_e[2] = Vector3(-pt, 0, -rl)
+			_e[4] = Vector3(-pt, 0, -rl)
 		"goose":
-			# 거위: 화난 거위의 돌진. 목을 낮게 앞으로 쭉 빼고, 날개를 활짝 펴서 퍼덕이며 뒤뚱거린다
+			# 거위: 화난 거위의 돌진. 목을 낮게 앞으로 쭉 빼고 뒤뚱거린다
 			_e[0].z = 0.24 * run * sin(w)
 			_e[0].x = -0.25 * run
-			_e[2].x = -0.85 * run + 0.06 * sin(2.0 * w)
-			_e[3].x = -0.35 * run
-			_e[4].x = 0.95 * run + 0.12 * run * sin(t * 22.0)
-			_e[5].x = 0.35 * run * (0.5 + 0.5 * sin(t * 22.0))
-			var fl := run * (1.15 + 0.55 * sin(w * 2.0))
-			_e[7].z = -fl
-			_e[8].z = -fl * 0.35
-			_e[9].z = fl
-			_e[10].z = fl * 0.35
+			_e[10].x = -0.85 * run + 0.06 * sin(2.0 * w)
+			_e[11].x = -0.35 * run
+			_e[12].x = 0.95 * run + 0.12 * run * sin(t * 22.0)
+			_e[13].x = 0.35 * run * (0.5 + 0.5 * sin(t * 22.0))
 		"trex":
 			# 티라노: 엉덩이가 씰룩이고 꼬리가 채찍처럼 뒤따르며, 쓸모없이 작은 앞발은 혼자 바쁘게 파닥인다
 			var yw := 0.2 * run * sin(w)

@@ -238,7 +238,6 @@ func _pose(dt: float) -> void:
 	_posed = true
 	var run := clampf(absf(pl.v) / 8.0, 0.0, 1.0)
 	var air := minf(1.0, pl.y / 0.5) if pl.y > 0.05 and pl.stun <= 0.0 else 0.0
-	rig.animate(sp, dt, run, air, 0.0, t)
 	var rx := 0.0
 	var rz := -pl.steer_now * 0.12
 	var py := 0.0
@@ -248,6 +247,11 @@ func _pose(dt: float) -> void:
 	if pl.stun > 0.0 or pl.fall > 0.0:
 		rx += (pl.fall if pl.fall > 0.0 else pl.stun) * 9.0
 		py += 0.5
+	var grounded := air <= 0.0 and pl.stun <= 0.0 and pl.fall <= 0.0
+	rig.animate(sp, dt, run, air, 0.0, t, Vector2(rx, rz) if grounded else Vector2.ZERO)
+	if grounded and absf(rx) + absf(rz) > 0.004: # 땅에 있을 때는 몸통 뼈가 기울어서 모델은 세워 둔다
+		rx = 0.0
+		rz = 0.0
 	rig.transform = Transform3D(Basis.from_euler(Vector3(rx, 0, rz), EULER_ORDER_XYZ), Vector3(0, py, 0))
 	body.visible = not (pl.immune > 0.0 and pl.fall <= 0.0 and int(pl.immune * 14.0) % 2 == 0 and pl.stun <= 0.0)
 	marker.position.y = F.mk + 0.25 + sin(t * 5.0) * 0.06

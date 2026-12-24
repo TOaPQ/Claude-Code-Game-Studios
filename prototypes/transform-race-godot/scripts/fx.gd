@@ -8,9 +8,9 @@ class_name Fx
 extends Node3D
 
 const PMAX := 900
-const KINDS := ["chip", "mark", "puff0", "puff1", "puff2", "puff3", "glow", "spark", "flame"]
-## 연기 그림: Kenney Smoke Particles (CC0) 의 White puff 네 장. 브라우저판 fxtex.json 에 든 것과 같은 그림이다.
-const PUFF_TEX := ["res://assets/fx/puff0.png", "res://assets/fx/puff1.png", "res://assets/fx/puff2.png", "res://assets/fx/puff3.png"]
+const KINDS := ["chip", "mark", "puff0", "puff1", "glow", "spark", "flame"]
+## 연기: 명암도 그림도 없는 단색 원 덩이 두 톤 (브라우저판과 같은 #DRIVE Rally 방식). 둘째가 그늘 톤이고 밝은 톤 뒤에 그려진다
+const PUFF_TONE := [0xffffff, 0xb6bacb]
 ## 연기 그림을 바꾸려면 이 파일을 넣는다 (없으면 코드로 그린 구름을 쓴다)
 
 var parts: Array = []
@@ -48,8 +48,16 @@ func _ready() -> void:
 				cone_c.append(Color(v, v, v, 1))
 	_add_kind("chip", Geo.mesh(Geo.box(1, 1, 1)), world.lit({rough = 1.0}), true)
 	_add_kind("mark", Geo.mesh(flat, PackedColorArray(), quad_uv), _fx_mat(false, _streak_tex(), 1.0), false, -2)
-	for i in PUFF_TEX.size():
-		_add_kind("puff%d" % i, Geo.mesh(quad_xy, PackedColorArray(), quad_uv), _fx_mat(false, load(PUFF_TEX[i]), 1.0), false, 1)
+	var disc := PackedVector3Array()
+	for i in 22:
+		var a0 := TAU * i / 22.0
+		var a1 := TAU * (i + 1) / 22.0
+		disc.append_array([Vector3.ZERO, Vector3(cos(a0), sin(a0), 0) * 0.5, Vector3(cos(a1), sin(a1), 0) * 0.5])
+	for i in PUFF_TONE.size():
+		var tone := PackedColorArray()
+		tone.resize(disc.size())
+		tone.fill(Geo.lin(PUFF_TONE[i]))
+		_add_kind("puff%d" % i, Geo.mesh(disc, tone), _fx_mat(false, null, 1.0), false, 1 - i)
 	_add_kind("flame", Geo.mesh(cone, cone_c), _fx_mat(true, null, 0.85), false, 2)
 	_add_kind("glow", Geo.mesh(quad_xy, PackedColorArray(), quad_uv), _fx_mat(true, _halo_tex(), 1.0), false, 3)
 	_add_kind("spark", Geo.mesh(needle), _fx_mat(true, null, 1.0), false, 3)
@@ -234,8 +242,8 @@ func update(dt: float, cam_basis: Basis) -> void:
 	for q in parts:
 		var k: float = q.life / q.max
 		var kd: String = q.kind
-		if kd == "puff": # 조각마다 네 장 중 하나
-			kd = "puff%d" % (int(floor(q.rot * 7.0)) % PUFF_TEX.size())
+		if kd == "puff": # 조각마다 밝은 톤이나 그늘 톤
+			kd = "puff1" if int(floor(q.rot * 7.0)) % 5 < 2 else "puff0"
 		var mm: MultiMesh = _mm[kd]
 		var th := Course.theta(q.p)
 		var b: Basis
@@ -243,10 +251,11 @@ func update(dt: float, cam_basis: Basis) -> void:
 		match q.kind:
 			"chip":
 				b = Basis(Vector3.UP, th) * Basis.from_euler(Vector3(q.rot + q.life * 5.0, q.rot, 0), EULER_ORDER_XYZ) * Basis.from_scale(Vector3.ONE * (q.size * minf(1.0, k * 2.0)))
-			"puff": # 금방 부풀고 천천히 옅어진다
-				var sc := minf(1.7, q.size * (1.0 + 2.2 * pow(1.0 - k, 0.6)))
+			"puff": # 금방 부풀고, 옅어지는 대신 줄어들며 사라진다
+				var shade: bool = kd == "puff1"
+				var sc := minf(1.7, q.size * (1.0 + 2.2 * pow(1.0 - k, 0.6))) * pow(minf(1.0, k * 2.6), 0.7) * (1.12 if shade else 1.0)
 				b = cam_basis * Basis(Vector3(0, 0, 1), q.rot + (1.0 - k) * 0.6) * Basis.from_scale(Vector3.ONE * sc)
-				al = 0.78 * minf(1.0, k * 1.6) * minf(1.0, (1.0 - k) * 12.0)
+				al = 0.96
 			"glow":
 				b = cam_basis * Basis.from_scale(Vector3.ONE * (q.size * (0.7 + 0.3 * k)))
 				al = 0.7 * minf(1.0, k * 1.5)
@@ -268,6 +277,8 @@ func update(dt: float, cam_basis: Basis) -> void:
 		var wp := Course.warp(q.p)
 		if q.kind == "mark":
 			wp.y += 0.03
+		elif kd == "puff1": # 그늘 톤은 조금 아래로
+			wp.y -= 0.12 * q.size
 		mm.set_instance_transform(idx, Transform3D(b, wp))
 		var c := Geo.lin(q.color)
 		mm.set_instance_color(idx, c)

@@ -134,7 +134,6 @@ func try_nitro() -> bool:
 	game.shake = maxf(game.shake, 0.45)
 	game.fov_kick = 1.0
 	stats.nitros += 1
-	game.flash("부스터!", Color("6fd6ff"))
 	return true
 
 
@@ -206,7 +205,6 @@ func step(dt: float, inp: Dictionary) -> void:
 			game.start_used = true
 			turbo(R.start)
 			thr = maxf(thr, 0.6)
-			game.flash("로켓 출발!", Color("ffd84a"))
 		head += turn_now * F.turn * (1.0 - drift_mix) * clampf(absf(v) / 5.0, 0.15, 1.0) * (-1.0 if v < -0.5 else 1.0) * dt
 		# 드리프트 중: 길을 따라 돌면서, 안쪽 키를 누르면 더 파고들고 바깥 키를 누르면 벌어진다
 		if drift_mix > 0.01:
@@ -273,7 +271,6 @@ func step(dt: float, inp: Dictionary) -> void:
 			falls += 1
 			u_vel = signf(u) * 3.0
 			sfx.fall()
-			game.flash("떨어졌다!", Color("ff6b5e"))
 			return
 	else:
 		var lim: float = W - F.half - 0.3 + rg * 1.5

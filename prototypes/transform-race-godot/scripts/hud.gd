@@ -261,9 +261,6 @@ func _draw_gauges(W: float, H: float) -> void:
 	_canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	nt.position += c
 	_icon(tex_bolt, Vector2(nt.position.x + (5.0 - 30.0 + 17.0) * z, c.y), 34.0)
-	var label := "부스터!" if on else ("준비!" if full else "")
-	if label != "":
-		_text(label, nt.end.x - 5.0 * z + 16.0 * z, _baseline(nt.position.y, nt.size.y, roundi(20.0 * z)), 20.0, 0, YEL, 5.0)
 
 
 ## 스티커 모양 막대: 흰 겉테 3, 먹선 5, 보라 바탕, 색 면. cells 가 있으면 칸막이를 넣는다

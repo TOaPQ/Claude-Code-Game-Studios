@@ -11,7 +11,10 @@ const PMAX := 900
 const KINDS := ["chip", "mark", "puff0", "puff1", "glow", "spark", "flame"]
 ## 연기: 명암도 그림도 없는 단색 원 덩이 두 톤 (브라우저판과 같은 #DRIVE Rally 방식). 둘째가 그늘 톤이고 밝은 톤 뒤에 그려진다
 const PUFF_TONE := [0xffffff, 0xb6bacb]
-## 연기 그림을 바꾸려면 이 파일을 넣는다 (없으면 코드로 그린 구름을 쓴다)
+## 연기 한 덩이의 최대 크기 (m)
+const PUFF_MAX := 1.25
+## 부스터와 연기가 캐릭터를 가리지 않게 효과 크기를 몸 크기(half = 몸통 반폭)에 맞춘다. 작은 몸은 작게
+const BODY_SCALE := {base = 0.45, per_half = 0.65, min = 0.55, max = 1.2}
 
 var parts: Array = []
 var rng := Geo.Rng.new(20261217)
@@ -161,6 +164,10 @@ func behind(r: Racer, d: float, off: float, y: float, h: float = INF) -> Vector3
 	return Vector3(Course.cx(r.s) + r.u - d * sin(h) + off * cos(h), y, -(r.s - d * cos(h) - off * sin(h)))
 
 
+static func body_scale(F: Dictionary) -> float:
+	return clampf(BODY_SCALE.base + F.half * BODY_SCALE.per_half, BODY_SCALE.min, BODY_SCALE.max)
+
+
 ## 뒤로 뿜는 분사 불꽃: 분사구에 빛 번짐 하나, 짙은 겉불꽃, 색 불꽃, 흰 속불꽃. 달리는 몸에 붙어 따라간다
 func jet(r: Racer, color: int, size: float, y: float, side: float = 0.0, tilt: float = 0.0, reach: float = 1.0) -> void:
 	var F := r.F
@@ -247,7 +254,7 @@ func update(dt: float, cam_basis: Basis) -> void:
 				b = Basis(Vector3.UP, th) * Basis.from_euler(Vector3(q.rot + q.life * 5.0, q.rot, 0), EULER_ORDER_XYZ) * Basis.from_scale(Vector3.ONE * (q.size * minf(1.0, k * 2.0)))
 			"puff": # 금방 부풀고, 옅어지는 대신 줄어들며 사라진다
 				var shade: bool = kd == "puff1"
-				var sc := minf(1.7, q.size * (1.0 + 2.2 * pow(1.0 - k, 0.6))) * pow(minf(1.0, k * 2.6), 0.7) * (1.12 if shade else 1.0)
+				var sc := minf(PUFF_MAX, q.size * (1.0 + 2.2 * pow(1.0 - k, 0.6))) * pow(minf(1.0, k * 2.6), 0.7) * (1.12 if shade else 1.0)
 				b = cam_basis * Basis(Vector3(0, 0, 1), q.rot + (1.0 - k) * 0.6) * Basis.from_scale(Vector3.ONE * sc)
 				al = 0.96
 			"glow":

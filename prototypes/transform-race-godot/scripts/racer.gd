@@ -92,8 +92,9 @@ func turbo(t: Array) -> void:
 	turbo_amt = maxf(turbo_amt if turbo_t > 0.0 else 0.0, t[0])
 	turbo_t = maxf(turbo_t, t[1])
 	var p := world_pos() + Vector3(0, 0.4, 0)
-	fx.burst(p, 22, 0xffb23a, 8, 0.3, 0.45, 1.0, null, "spark")
-	fx.burst(p, 5, 0xfff2d8, 5, 0.22, 0.4, 1.0, null, "puff")
+	var K := Fx.body_scale(F)
+	fx.burst(p, 14, 0xffb23a, 8, 0.2 * K, 0.4, 1.0, null, "spark")
+	fx.burst(p, 3, 0xfff2d8, 5, 0.16 * K, 0.35, 1.0, null, "puff")
 	sfx.beep("sawtooth", 300, 900, 0.25, 0.1)
 	game.shake = maxf(game.shake, 0.12)
 	stats.turbos += 1
@@ -114,22 +115,23 @@ func try_nitro() -> bool:
 	nitro = 0.0
 	nitro_t = Cfg.NITRO.time
 	var gy := Course.ground_h(s, u) + y
-	var p := fx.behind(self, F.len, 0.0, gy + 0.5)
+	var K := Fx.body_scale(F)
+	var p := fx.behind(self, F.len + 0.5, 0.0, gy + 0.3)
 	# 터지는 순간: 큰 번쩍임, 둥글게 퍼지는 불똥과 연기 고리
-	fx.glow_at(p, 0x8fdcff, 7.0, 0.3)
-	fx.glow_at(p, 0xffffff, 3.5, 0.18)
+	fx.glow_at(p, 0x8fdcff, 2.6 * K, 0.22)
+	fx.glow_at(p, 0xffffff, 1.3 * K, 0.14)
 	for i in 26:
 		var a := i / 26.0 * TAU
 		fx.burst(p, 1, 0x6fd6ff if i % 3 else 0xffffff, 0, 0.16, 0.4, 0, null, "spark")
 		var q = fx.last("spark")
 		if q:
 			q.v = Vector3(cos(head) * cos(a) * 9.0 - sin(head) * 5.0, sin(a) * 9.0 + 2.0, sin(head) * cos(a) * 9.0 + cos(head) * 5.0)
-	for i in 9:
-		var a := i / 9.0 * PI
-		fx.burst(fx.behind(self, F.len, cos(a) * 0.4, gy + 0.3), 1, 0xe8f6ff, 0, 0.55, 0.6, 0, null, "puff")
+	for i in 5: # 연기는 낮게, 옆으로 퍼진다
+		var a := i / 4.0 * PI
+		fx.burst(fx.behind(self, F.len + 0.4, cos(a) * 0.4, gy + 0.15), 1, 0xe8f6ff, 0, 0.28 * K, 0.45, 0, null, "puff")
 		var q = fx.last("puff")
 		if q:
-			q.v = Vector3(cos(head) * cos(a) * 6.0, sin(a) * 3.5, sin(head) * cos(a) * 6.0)
+			q.v = Vector3(cos(head) * cos(a) * 7.0, sin(a) * 1.2, sin(head) * cos(a) * 7.0)
 	sfx.fire()
 	game.shake = maxf(game.shake, 0.45)
 	game.fov_kick = 1.0
@@ -184,7 +186,7 @@ func step(dt: float, inp: Dictionary) -> void:
 		if not drifting and dk and turn != 0.0 and fast:
 			drifting = true; turn_dir = turn; drift_c = 0.0; skid_t = 0.0
 			sfx.beep("square", 420, 640, 0.07, 0.06)
-			fx.burst(fx.behind(self, F.len * 0.7, -turn * F.half, Course.ground_h(s, u) + 0.25), 7, 0xf6f1e6, 3, 0.5, 0.5, 0.4, null, "puff")
+			fx.burst(fx.behind(self, F.len * 0.7, -turn * F.half, Course.ground_h(s, u) + 0.25), 4, 0xf6f1e6, 3, 0.3 * Fx.body_scale(F), 0.45, 0.3, null, "puff")
 		if drifting and (not dk or not fast):
 			if not dk:
 				drift_fire()
@@ -239,7 +241,7 @@ func step(dt: float, inp: Dictionary) -> void:
 			turbo_t -= dt
 			for sd in [-1.0, 1.0]:
 				if fx.rand() < dt * 55.0:
-					fx.jet(self, 0xff8a1a, 0.36, 0.38, sd)
+					fx.jet(self, 0xff8a1a, 0.36 * Fx.body_scale(F), 0.38, sd)
 		if wall_t > 0.0:
 			wall_t -= dt
 			wall_k = maxf(R.wall_floor_slow if F.turn < 1.0 else R.wall_floor, wall_k - R.wall_decay * dt)
@@ -297,7 +299,7 @@ func step(dt: float, inp: Dictionary) -> void:
 			vy = 0.0
 	# 발 먼지
 	if running and not finished and absf(v) > 6.0 and y <= 0.0 and fx.rand() < dt * 7.0:
-		fx.burst(Course.P(s - F.len, u + fx.rand(-0.3, 0.3), Course.ground_h(s, u) + 0.1), 1, fx.dust_color, 2.2, 0.18, 0.5, 0.8)
+		fx.burst(Course.P(s - F.len, u + fx.rand(-0.3, 0.3), Course.ground_h(s, u) + 0.1), 1, fx.dust_color, 2.2, 0.13 * Fx.body_scale(F), 0.45, 0.5)
 	# 바퀴 수와 결승
 	if running and not finished:
 		var now_lap := mini(Course.LAPS, int(s / Course.LAP) + 1)
@@ -328,6 +330,7 @@ func _drift_step(dt: float, turn: float) -> void:
 	# (진행 방향 기준으로 잡으면 연기가 몸 가운데 뒤, 배기구 자리에서 나온다: 2026-12-24 에 고친 것)
 	var fc := face
 	var half_off: float = maxf(F.half * 0.8, 0.28)
+	var K := Fx.body_scale(F)
 	var rear := func(sd: float, yy: float, back: float = 0.85) -> Vector3:
 		return fx.behind(self, F.len * back, sd * half_off, gy + yy, fc)
 	var bx := -sin(fc)
@@ -337,7 +340,7 @@ func _drift_step(dt: float, turn: float) -> void:
 	if tier > was: # 단계가 오르는 순간: 번쩍 하고 불똥이 터진다
 		sfx.beep("square", 560 + tier * 160, 840 + tier * 240, 0.08, 0.08)
 		for sd in [-1.0, 1.0]:
-			fx.glow_at(rear.call(sd, 0.3), R.sparks[tier], 2.4, 0.22)
+			fx.glow_at(rear.call(sd, 0.2), R.sparks[tier], 1.2 * K, 0.18)
 			fx.burst(rear.call(sd, 0.2), 12, R.sparks[tier], 7, 0.1, 0.35, 1.1, null, "spark")
 	skid_t -= dt
 	if skid_t <= 0.0 and y <= 0.05:
@@ -352,23 +355,23 @@ func _drift_step(dt: float, turn: float) -> void:
 		for sd in [-1.0, 1.0]:
 			if tier > 0:
 				if fx.rand() < dt * 55.0: # 바퀴 닿는 곳이 단계 색으로 빛난다
-					fx.glow_at(rear.call(sd, 0.12), R.sparks[tier], 0.45 + tier * 0.16 + fx.rand(0.2), 0.07)
+					fx.glow_at(rear.call(sd, 0.12), R.sparks[tier], (0.34 + tier * 0.1 + fx.rand(0.14)) * K, 0.07)
 				if fx.rand() < dt * (90.0 + tier * 40.0): # 작고 많은 불똥이 뒤 바깥으로 튄다
 					fx.burst(rear.call(sd, 0.12), 1, 0xffffff if fx.rand() < 0.35 else R.sparks[tier], 5 + tier, 0.1 + tier * 0.015, 0.26 + tier * 0.04, 1.4, null, "spark")
 					var q = fx.last("spark")
 					if q:
 						q.v.x += (bx * 1.2 + sd * ox * 0.5) * 2.2
 						q.v.z += (bz * 1.2 + sd * oz * 0.5) * 2.2
-			if fx.rand() < dt * 30.0: # 타이어 연기: 미끄러지는 뒷바퀴가 닿은 자리에서 생겨 몸의 뒤로 밀려난다
+			if fx.rand() < dt * 20.0: # 타이어 연기: 미끄러지는 뒷바퀴가 닿은 자리에서 생겨 몸의 뒤로 밀려난다
 				var smoke := 0xf6f1e6
 				if tier > 0:
 					var c := Geo.lin(0xf6f1e6).lerp(Geo.lin(R.sparks[tier]), 0.22).linear_to_srgb()
 					smoke = (int(c.r * 255.0) << 16) | (int(c.g * 255.0) << 8) | int(c.b * 255.0)
-				fx.burst(rear.call(sd, 0.18, 0.95), 1, smoke, 0.8, 0.36, 0.8, 0.3, null, "puff")
+				fx.burst(rear.call(sd, 0.12, 1.05), 1, smoke, 0.6, 0.26 * K, 0.6, 0.15, null, "puff")
 				var q = fx.last("puff")
 				if q:
-					q.v.x += bx * 2.6
-					q.v.z += bz * 2.6
+					q.v.x += bx * 3.4
+					q.v.z += bz * 3.4
 
 
 func _tier(c: float) -> int:
@@ -385,7 +388,7 @@ func _nitro_fx(dt: float) -> void:
 	var k := minf(1.0, nitro_t / 0.4)
 	for sd in [-1.0, 1.0]:
 		if fx.rand() < dt * 90.0: # 가늘고 긴 불꽃 두 줄기를 몸 양옆으로 벌려 몸을 가리지 않게. 카메라가 4 m 뒤에 있어 2 m 남짓까지만 (더 길면 화면을 덮는다)
-			fx.jet(self, 0x1f8cff, 0.56 * (0.6 + 0.4 * k) * fx.rand(0.85, 1.15), 0.45, sd * 1.5, 0.27, 0.85)
+			fx.jet(self, 0x1f8cff, 0.56 * Fx.body_scale(F) * (0.6 + 0.4 * k) * fx.rand(0.85, 1.15), 0.45, sd * 1.5, 0.27, 0.85)
 			if fx.rand() < 0.45: # 불꽃에서 뜯겨 뒤로 흩어지는 각진 조각
 				fx.burst(fx.behind(self, F.len + 0.4, sd * F.half * 0.45, gy + y + 0.7), 1, 0xffffff if fx.rand() < 0.4 else 0x6fd0ff, 0, 0.17, 0.34, 0, null, "spark")
 				var shard = fx.last("spark")
@@ -398,8 +401,8 @@ func _nitro_fx(dt: float) -> void:
 			fx.skid(fx.behind(self, F.len * 0.9, sd * F.half * 0.45, gy + 0.12), head, maxf(0.6, v * 0.06), 0.34, 0x7fd4ff, 0.55)
 	if trail_t <= 0.0:
 		trail_t = 0.04
-	if fx.rand() < dt * 12.0:
-		fx.glow_at(fx.behind(self, F.len + 0.3, 0.0, gy + y + 0.5), 0x4fb8ff, 1.1 + fx.rand(0.4), 0.1)
+	if fx.rand() < dt * 8.0:
+		fx.glow_at(fx.behind(self, F.len + 0.4, 0.0, gy + y + 0.3), 0x4fb8ff, (0.6 + fx.rand(0.2)) * Fx.body_scale(F), 0.1)
 	for i in 2: # 옆을 스쳐 지나가는 바람 줄기
 		if fx.rand() < dt * 60.0:
 			var p := fx.behind(self, -fx.rand(10, 26), (-1.0 if fx.rand() < 0.5 else 1.0) * fx.rand(1.6, 5), gy + fx.rand(0.4, 3.2))

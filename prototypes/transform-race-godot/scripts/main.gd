@@ -11,6 +11,8 @@ const KEYMAP := {
 }
 const SAVE_PATH := "user://settings.cfg"
 
+const FOV_LIVE := false
+
 var world: World
 var fx: Fx
 var sfx: Sfx
@@ -295,7 +297,12 @@ func _render(dt: float, inp: Dictionary) -> void:
 	fov_kick = maxf(0.0, fov_kick - dt * 2.2)
 	var boost_fov: float = Cfg.NITRO.fov * minf(1.0, pl.nitro_t / 0.5) if pl.nitro_t > 0.0 else (Cfg.NITRO.fov * 0.4 if pl.turbo_t > 0.0 else 0.0)
 	var fov: float = C.fov + sp * C.fov_fast + boost_fov - fov_kick * 5.0
-	cam.fov = lerpf(cam.fov, fov, 1.0 - exp(-(9.0 if pl.nitro_t > 0.0 else 5.0) * dt))
+	# 브라우저판은 이 줄이 주석 안에 들어가 있어서 시야각이 실제로는 62도에서 변하지 않는다 (2026-12-24 에 재서 확인).
+	# 비교판과 같은 화면이 되도록 여기서도 꺼 둔다. FOV_LIVE 를 true 로 바꾸면 속도와 부스터에 따라 넓어진다.
+	if FOV_LIVE:
+		cam.fov = lerpf(cam.fov, fov, 1.0 - exp(-(9.0 if pl.nitro_t > 0.0 else 5.0) * dt))
+	else:
+		cam.fov = C.fov
 	world.aim_sun(Course.theta(pl.world_pos()))
 	fx.update(dt, cam.global_transform.basis)
 	_post_speed = lerpf(_post_speed, maxf(sp, Cfg.NITRO.lines if pl.nitro_t > 0.0 else (0.85 if pl.turbo_t > 0.0 else 0.0)), 1.0 - exp(-6.0 * dt))

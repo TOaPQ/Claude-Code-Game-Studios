@@ -397,8 +397,8 @@ func _build_scenery() -> void:
 	_multi(Geo.mesh(quad), band_mat, bands, false)
 
 
-## 굽잇길 빨간 화살표 판. 화살표가 많으면 헷갈린다는 의견에 따라 브라우저판의 noCurveSigns 처럼 끔. true 면 다시 나온다
-const CURVE_SIGNS := false
+## 굽잇길 빨간 화살표 판을 세울지 (브라우저판의 noCurveSigns 와 반대 값). 사용자가 표지판은 괜찮다고 해서 켜 둔다
+const CURVE_SIGNS := true
 
 
 ## 가장 급한 굽이 바깥쪽에 빨간 화살표 판 (능선과 협곡에는 세우지 않는다)

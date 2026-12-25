@@ -15,7 +15,7 @@
 Godot 4.8 (표준판, .NET 아님)으로 이 폴더의 `project.godot` 을 열고 F5.
 렌더러는 Compatibility(OpenGL)로 맞춰 두었다 (이 렌더러로만 실행해 보고 확인했다).
 
-받아서 바로 실행하는 윈도우 파일 만들기 (Godot 4.8 export template 필요, 결과는 `export/`):
+받아서 바로 실행하는 윈도우 파일 만들기 (Godot 4.8 export template 필요, 결과는 `export/`). 저장소가 `export_presets.cfg` 를 무시하므로 먼저 `tools/export_presets.example.cfg` 를 그 이름으로 복사한다:
 `godot --headless --path . --export-release Windows export/transform-race.exe`
 
 시작 화면에서 혼자 달리기, 방 만들기, 참가하기를 고른다. 조작 (시작 화면이나 1 / 2 로 키 배치 고르기, 고른 배치는 저장된다)

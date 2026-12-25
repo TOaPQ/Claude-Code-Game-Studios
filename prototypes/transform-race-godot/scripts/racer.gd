@@ -70,6 +70,7 @@ var wind := 0.0 # 공격 예고 동작
 var wind_form := ""
 var sk_t := 0.0 # 공격 동작
 var sk_form := ""
+var atk_n := 0 # 지금까지 공격한 횟수 (소리가 본다)
 var aim := 0.0
 var dodge_t := 0.0
 var dodge_cd := 0.0
@@ -135,7 +136,6 @@ func morph_fx() -> void:
 		if o != self and o.local and o.fall <= 0.0 and absf(o.s - s) < 3.0 and absf(o.u - u) < 2.8:
 			o.u_vel += (signf(o.u - u) if o.u != u else 1.0) * 9.0
 	if me:
-		sfx.morph()
 		race.flash(str(F.name) + "!", Color("f2b90f"))
 
 
@@ -284,12 +284,11 @@ func do_attack() -> void:
 
 
 func attack_fx() -> void:
+	atk_n += 1
 	var fs: float = s + F.len + Cfg.ATTACK.reach * 0.5
 	var p := Course.P(fs, u, Course.ground_h(fs, u) + 0.8)
 	fx.burst(p, 8, fx.dust_color, 6, 0.22, 0.35)
 	fx.glow_at(p, 0xffffff, 1.6 + F.half, 0.12)
-	if me:
-		sfx.throw()
 
 
 ## 맞았다. by = 때린 선수 (소나 장애물이면 null), by_form = 때린 순간의 모습. 돌려주는 값: "" 안 맞음, "dodge" 피함, "shrug" 움찔, "ride" 카피바라가 올라탐, "fly" 날아감, "hit" 넘어짐
@@ -610,7 +609,6 @@ func land_fx() -> void:
 	fx.burst(p, 12, 0xf6f1e6, 7, 0.5, 0.6, 0.3, null, "puff")
 	fx.burst(p, 8, fx.dust_color, 6, 0.25, 0.5)
 	if me:
-		sfx.boom()
 		race.shake = maxf(race.shake, 0.45)
 
 
@@ -783,7 +781,7 @@ func _pads(dt: float, prev_s: float) -> void:
 				if inside and y < 0.4:
 					if boost_t <= 0.0:
 						if me:
-							sfx.go()
+							sfx.pad()
 						stats.boosts += 1
 						fx.burst(world_pos(), 10, World.COL.yellow, 6, 0.25, 0.5)
 					boost_t = Cfg.BOOST.time

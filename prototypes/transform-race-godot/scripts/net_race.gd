@@ -467,7 +467,9 @@ func on_msg(from: int, m: Array) -> void:
 			race.fling_cow(m[1], m[2], m[3])
 		"break":
 			var o: Dictionary = race.track.obst[m[1]]
-			race.track.break_obst(o, race.fx)
+			if o.alive:
+				race.track.break_obst(o, race.fx)
+				race.sfx.smash(o)
 
 
 ## 내 선수가 시각 t 에 있던 자리 (s, u)

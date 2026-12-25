@@ -1,5 +1,5 @@
 # PROTOTYPE - NOT FOR PRODUCTION
-# 메뉴: 시작(title), 대기실(lobby), 잠깐 멈춤(pause), 결과(end).
+# 메뉴: 시작(title), 소리 듣기(sound), 대기실(lobby), 잠깐 멈춤(pause), 결과(end).
 # 브라우저판 multi.js 의 화면을 그대로 옮긴 것: 상자 없이 먹선 두른 글자만 쓰고, 자리와 크기도 그쪽 CSS 숫자를 쓴다.
 # Godot 에만 있는 것: 방 코드가 7글자(컴퓨터끼리 바로 잇느라 주소가 들어 있다), 같은 와이파이의 방 목록, 키 안내, 끝내기.
 class_name Menu
@@ -201,6 +201,7 @@ func open(p: String) -> void:
 	_root.add_child(_body)
 	match p:
 		"title": _title()
+		"sound": _sound()
 		"lobby": _lobby()
 		"pause": _pause()
 		"end": _end()
@@ -307,8 +308,27 @@ func _title() -> void:
 	_name_edit.text_submitted.connect(func(_s: String) -> void: _name_edit.release_focus())
 	bl.add_child(Say.new("이름", Vector2(76, -54 - h - font.get_height(26)), 26.0))
 	_word(_corner(1.0, 0.0), "끝내기", Vector2(-54, 40), func() -> void: get_tree().quit(), 28.0, WHITE, 2)
+	_word(_corner(1.0, 0.0), "소리 듣기", Vector2(-54, 40 + font.get_height(28) + 14.0), func() -> void: open("sound"), 28.0, WHITE, 2)
 	_keys()
 	_say_line()
+
+
+## 게임에 쓰는 소리를 하나씩 들어 본다. 음악과 이어지는 소리는 다시 누르면 꺼진다
+func _sound() -> void:
+	_shade(0.45)
+	_word(_body, "돌아가기", Vector2(60, 40), _close_sound, 28.0)
+	var w := (_root.size.x - 76.0 - 60.0 - 18.0 * 4.0) / 5.0
+	var h := font.get_height(26) + 12.0
+	for i in Sfx.LIST.size():
+		var b := Word.new(Sfx.LIST[i][1], 26.0)
+		b.position = Vector2(76.0 + (i % 5) * (w + 18.0), 120.0 + (i / 5) * h)
+		b.pressed.connect(game.sfx.listen.bind(Sfx.LIST[i][0]))
+		_body.add_child(b)
+
+
+func _close_sound() -> void:
+	game.sfx.listen_stop()
+	open("title")
 
 
 ## 오른쪽 아래 키 안내. 배치 이름을 누르면 바뀐다
@@ -663,6 +683,7 @@ func on_escape() -> void:
 		"title":
 			if _joining:
 				open("title")
+		"sound": _close_sound()
 		"":
 			game.held = true
 			open("pause")

@@ -309,7 +309,8 @@ func _process(delta: float) -> void:
 		ses.poll(delta)
 	menu.tick(delta)
 	var dt := minf(0.05, delta)
-	sfx.muted = muted or screen == "menu"
+	var racing := screen != "menu" and menu.page != "lobby"
+	sfx.muted = muted or not racing
 	fx.view_s = pl.s
 	var inp := {}
 	if ses and ses.net and race.net == ses.net:
@@ -326,6 +327,7 @@ func _process(delta: float) -> void:
 		race.step(dt, inp)
 	else:
 		dt = 0.0
+	sfx.watch(delta, race, racing, held and race.net == null)
 	_render(dt, inp)
 	if ses:
 		ses.after_frame()

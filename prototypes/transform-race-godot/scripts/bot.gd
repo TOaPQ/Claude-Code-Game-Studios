@@ -24,6 +24,7 @@ var _wait := 0
 var _games := 0
 var _said := {}
 var _end_n := 0
+var _sounds: FileAccess = null
 
 
 static func from_args(game_node: Node) -> Bot:
@@ -45,6 +46,13 @@ static func from_args(game_node: Node) -> Bot:
 	b.at = float(a.get("at", "60"))
 	if a.has("post"):
 		game_node.post_on = a.post != "0"
+	if a.has("sounds"): # 난 소리를 모두 적는다: 때 이름 크기 좌우 빠르기 누구 동시에 울리는 수 내 자리
+		b._sounds = FileAccess.open(a.sounds, FileAccess.WRITE)
+		game_node.sfx.played.connect(func(id: String, vol: float, pan: float, rate: float, mine: bool) -> void:
+			b._sounds.store_line("%.3f %s %.3f %.2f %.3f %s %d %.1f" % [game_node.race.t, id, vol, pan, rate, "me" if mine else "other", game_node.sfx.sounding(), game_node.pl.s]))
+	if a.has("rawmix"): # 소리를 녹화해서 잴 때: 넘침 막이를 끄고 12 dB 낮춰서 얼마나 넘치는지 본다
+		AudioServer.set_bus_effect_enabled(0, 0, false)
+		AudioServer.set_bus_volume_db(0, -12.0)
 	game_node.my_name = a.get("name", "나")
 	game_node.total = int(a.get("total", str(Cfg.DEFAULT_TOTAL)))
 	for x in str(a.get("shots", "")).split(",", false):
@@ -145,6 +153,8 @@ func after_frame() -> void:
 		_:
 			if (frame >= frames or (r.finished and mode != "race") or (mode == "race" and game.menu.page == "end" and game.race.all_finished())) and not _done:
 				print("RESULT mode=%s frames=%d t=%.2f s=%.1f finished=%s finish_t=%.2f falls=%d drifts=%d turbos=%d nitros=%d scrape=%.2f rank=%d landed=%d hits=%d" % [mode, frame, game.race.t, r.s, r.finished, r.finish_t, r.falls, r.stats.drifts, r.stats.turbos, r.stats.nitros, r.stats.scrape, r.rank, r.stats.landed, r.stats.hits])
+				if _sounds:
+					print("STATS ", r.stats)
 				if args.has("endshot"):
 					_shot("end_all")
 				_quit()

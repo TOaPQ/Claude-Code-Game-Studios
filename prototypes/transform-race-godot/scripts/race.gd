@@ -290,7 +290,6 @@ func break_obst(i: int, by: Racer) -> void:
 	if not o.alive:
 		return
 	track.break_obst(o, fx)
-	if near(by, 50.0):
-		sfx.crush()
+	sfx.smash(o)
 	if net and by.local:
 		net.tell_break(i)

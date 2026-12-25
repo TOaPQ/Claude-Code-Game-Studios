@@ -1,48 +1,76 @@
 # PROTOTYPE - NOT FOR PRODUCTION
-# 시험용 자동 운전과 화면 찍기. 게임을 `-- --bot=ace --frames=600 --shots=120,300 --out=폴더` 처럼 띄우면
+# 시험용 자동 운전과 화면 찍기. 게임을 `-- --bot=race --total=8 --frames=600 --shots=120,300 --out=폴더` 처럼 띄우면
 # 사람 대신 키를 누르고, 정한 프레임마다 화면을 저장하고, 끝나면 결과를 한 줄로 찍고 꺼진다.
-#   idle  아무것도 안 누름      hold  가속만      ace  코너에서 드리프트하고 부스터를 쓴다      drift  s=--at 부터 한쪽으로 드리프트를 끝까지 모은다
+#   혼자 빈 코스: tt0 tt1 tt2 브라우저판 timetrial.js 와 같은 운전, idle 아무것도 안 누름, hold 가속만, drift s=--at 부터 한쪽으로 드리프트를 끝까지 모은다
+#   race  컴퓨터 선수들과 한 판 (--total=8 --seed=3)
+#   host, join  온라인: 메뉴 단추를 실제로 눌러 방을 만들거나 들어간다 (--addr=127.0.0.1 --people=3 --total=8 --lag=100 --jitter=20 --loss=2 --games=1, --addr=lan 이면 목록에 뜬 방, --stay=1 이면 방이 닫혀도 다음 방을 기다린다, --mute=1)
+#   menu  메뉴 화면만 찍는다 (--page=title)
 class_name Bot
 extends RefCounted
 
 var game: Node
-var mode := "ace"
+var mode := "race"
 var frames := 600
 var shots: Array[int] = []
 var out := "user://shots"
 var frame := 0
 var log_every := 0
 var at := 60.0
+var args := {}
 var _sh := false
+var _done := false
+var _driver := Driver.new()
+var _wait := 0
+var _games := 0
+var _said := {}
+var _end_n := 0
 
 
 static func from_args(game_node: Node) -> Bot:
-	var args := {}
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--") and a.contains("="):
-			args[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
-	if not args.has("bot"):
+	var a := {}
+	for q in OS.get_cmdline_user_args():
+		if q.begins_with("--") and q.contains("="):
+			a[q.substr(2, q.find("=") - 2)] = q.substr(q.find("=") + 1)
+	if not a.has("bot"):
 		return null
 	var b := Bot.new()
+	b.args = a
 	b.game = game_node
-	b.mode = args.bot
-	b.frames = int(args.get("frames", "600"))
-	b.out = args.get("out", b.out)
-	b.log_every = int(args.get("log", "0"))
-	b.at = float(args.get("at", "60"))
-	if args.has("post"):
-		game_node.post_on = args.post != "0"
-	for x in str(args.get("shots", "")).split(",", false):
+	b.mode = a.bot
+	if a.has("mute"):
+		game_node.muted = true
+	b.frames = int(a.get("frames", "600"))
+	b.out = a.get("out", b.out)
+	b.log_every = int(a.get("log", "0"))
+	b.at = float(a.get("at", "60"))
+	if a.has("post"):
+		game_node.post_on = a.post != "0"
+	game_node.my_name = a.get("name", "나")
+	game_node.total = int(a.get("total", str(Cfg.DEFAULT_TOTAL)))
+	for x in str(a.get("shots", "")).split(",", false):
 		b.shots.append(int(x))
 	DirAccess.make_dir_recursive_absolute(b.out)
 	return b
 
 
-var _done := false
+## 메뉴를 거치지 않고 바로 달리는가
+func takes_over() -> bool:
+	if mode in ["host", "join", "menu"]:
+		return false
+	if mode == "race":
+		game.start_solo(int(args.get("seed", "3")))
+		if args.has("form"): # 그 모습으로 바로 바꾼다
+			game.pl.set_form(args.form, true)
+	else:
+		game.start_plain()
+	return true
 
-func input() -> Dictionary:
-	var r: Racer = game.pl
-	var i := {up = false, down = false, left = false, right = false, drift = false, boost = false, skill = false, look = false}
+
+func input(dt: float) -> Dictionary:
+	var r: Racer = game.race.me
+	if mode in ["race", "host", "join"]:
+		return _driver.input(r, dt)
+	var i := {up = false, down = false, left = false, right = false, drift = false, boost = false, skill = false, attack = false, look = false}
 	if mode == "idle":
 		return i
 	i.up = true
@@ -50,35 +78,18 @@ func input() -> Dictionary:
 		return i
 	if mode.begins_with("tt"):
 		return _time_trial(i, r)
-	# 길 가운데를 향해 조향: 조금 앞의 길 방향에 맞추고 벗어난 만큼 되돌린다
+	# drift: 길 가운데를 향해 조향하다가 at 부터 드리프트
 	var want := atan(Course.dcx(r.s + 6.0)) - clampf(r.u * 0.08, -0.5, 0.5)
 	var err := wrapf(want - r.head, -PI, PI)
-	var k := Course.kappa(r.s + 4.0)
-	if mode == "drift":
-		if r.s > at and (r.drift_c < Cfg.RACE.t3 + 0.3 or not r.drifting):
+	i.right = err > 0.03
+	i.left = err < -0.03
+	if r.s > at and (r.drift_c < Cfg.RACE.t3 + 0.3 or not r.drifting):
+		var k := Course.kappa(r.s + 2.0)
+		if r.drifting or absf(k) >= 0.004:
 			i.drift = r.s < at + 400.0
-			var sg := signf(Course.kappa(r.s + 2.0)) if not r.drifting else r.turn_dir
+			var sg := signf(k) if not r.drifting else r.turn_dir
 			i.right = sg > 0.0
 			i.left = sg < 0.0
-			if not r.drifting and absf(Course.kappa(r.s + 2.0)) < 0.004:
-				i.drift = false
-				i.right = err > 0.03
-				i.left = err < -0.03
-			return i
-		i.boost = r.s > at + 150.0
-	if absf(k) >= 0.006 and r.v > r.top * 0.8:
-		i.drift = true
-		i.right = k > 0.0
-		i.left = k < 0.0
-		if r.drifting: # 안쪽 벽이 가까우면 바깥 키로 벌린다
-			var lim: float = Course.half_w(r.s) - 1.5
-			if r.u * r.turn_dir > lim * 0.5:
-				i.right = r.turn_dir < 0.0
-				i.left = r.turn_dir > 0.0
-	else:
-		i.right = err > 0.03
-		i.left = err < -0.03
-	i.boost = mode == "ace" and r.nitro >= 1.0 and absf(k) < 0.004
 	return i
 
 
@@ -114,14 +125,161 @@ func after_frame() -> void:
 	frame += 1
 	var r: Racer = game.pl
 	if log_every > 0 and frame % log_every == 0:
-		print("f=%d t=%.2f s=%.1f u=%.2f v=%.2f head=%.3f drift=%s c=%.2f turbo=%.2f nitro=%.2f/%.2f wall=%.2f parts=%d" % [frame, game.t, r.s, r.u, r.v, r.head, r.drifting, r.drift_c, r.turbo_t, r.nitro, r.nitro_t, r.wall_k, game.fx.parts.size()])
+		print("f=%d t=%.2f s=%.1f u=%.2f v=%.2f %s rank=%d drift=%s c=%.2f turbo=%.2f nitro=%.2f/%.2f fps=%d ms=%.1f nodes=%d" % [frame, game.race.t, r.s, r.u, r.v, r.form, r.rank, r.drifting, r.drift_c, r.turbo_t, r.nitro, r.nitro_t, Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
 	if frame in shots:
+		_shot("f%05d" % frame)
+	if args.has("shots") and mode not in ["host", "join"]: # 찍기 직전 몇 장만 그려서 빨리 끝낸다
+		RenderingServer.render_loop_enabled = shots.any(func(x: int) -> bool: return frame >= x - 4 and frame <= x + 1) or frame >= frames - 1
+	if args.has("endshot") and mode == "race" and game.menu.page == "end": # 결과 화면: 막 들어왔을 때와 모두 들어온 뒤
+		RenderingServer.render_loop_enabled = true
+		_end_n += 1
+		if _end_n == 30:
+			_shot("end_first")
+	match mode:
+		"host", "join": _online()
+		"menu":
+			if frame == 2:
+				_page(args.get("page", "title"))
+			if frame >= frames:
+				_quit()
+		_:
+			if (frame >= frames or (r.finished and mode != "race") or (mode == "race" and game.menu.page == "end" and game.race.all_finished())) and not _done:
+				print("RESULT mode=%s frames=%d t=%.2f s=%.1f finished=%s finish_t=%.2f falls=%d drifts=%d turbos=%d nitros=%d scrape=%.2f rank=%d landed=%d hits=%d" % [mode, frame, game.race.t, r.s, r.finished, r.finish_t, r.falls, r.stats.drifts, r.stats.turbos, r.stats.nitros, r.stats.scrape, r.rank, r.stats.landed, r.stats.hits])
+				if args.has("endshot"):
+					_shot("end_all")
+				_quit()
+
+
+## 메뉴 한 화면을 띄운다. 대기실은 연결 없이 사람만 채워 모양을 본다
+func _page(p: String) -> void:
+	if p.begins_with("lobby"):
+		var l := Link.new()
+		l.err = FAILED
+		var s: Session = Session.host_room(l, {name = game.my_name, color = 0, ready = true})
+		s.players.append({id = 2, name = "둘리", color = 1, ready = true, ms = 34})
+		s.players.append({id = 3, name = "번개맨입니다요", color = 5, ready = false, ms = 118})
+		s.total = 8
+		s.is_host = p == "lobby"
+		if not s.is_host:
+			s.my_id = 2
+			s.me = {name = "둘리", color = 1, ready = false}
+		s.code = "TE294MH"
+		game.enter_room(s)
+		game.menu.open("lobby")
+		if s.is_host:
+			game.menu._set_code("203.0.113.77", "인터넷으로 어디서든 들어올 수 있어요")
+	elif p == "join":
+		game.menu.open("title")
+		game.menu._open_join()
+	else:
+		game.menu.open(p)
+
+
+func _shot(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	game.get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, name])
+
+
+func _quit() -> void:
+	if _done:
+		return
+	_done = true
+	if game.ses:
+		game.ses.leave()
+	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
-		var img := game.get_viewport().get_texture().get_image()
-		img.save_png("%s/f%05d.png" % [out, frame])
-	if (frame >= frames or r.finished) and not _done:
-		_done = true
-		print("RESULT mode=%s frames=%d t=%.2f s=%.1f finished=%s finish_t=%.2f falls=%d drifts=%d turbos=%d nitros=%d scrape=%.2f" % [mode, frame, game.t, r.s, r.finished, r.finish_t, r.falls, r.stats.drifts, r.stats.turbos, r.stats.nitros, r.stats.scrape])
-		if frame in shots:
-			await RenderingServer.frame_post_draw
-		game.get_tree().quit()
+	game.get_tree().quit()
+
+
+# ───────── 온라인: 단추를 진짜 마우스로 누른다 ─────────
+
+func _say(key: String, text: String) -> void:
+	if not _said.has(key):
+		_said[key] = true
+		print("[%s] %s" % [args.get("name", mode), text])
+
+
+func _press(label: String) -> bool:
+	var b: Button = game.menu.button(label)
+	if b == null or not b.is_visible_in_tree() or b.disabled:
+		return false
+	var c: Vector2 = b.get_global_transform_with_canvas() * (b.size * 0.5)
+	c = game.get_viewport().get_final_transform() * c
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = c
+		e.global_position = c
+		Input.parse_input_event(e)
+	return true
+
+
+func _online() -> void:
+	if args.has("quitat") and game.screen == "race" and game.race.t > float(args.quitat) and not _said.has("quit"): # 달리다가 나간다
+		_say("quit", "LEAVE t=%.1f" % game.race.t)
+		_quit()
+		return
+	_wait -= 1
+	if _wait > 0:
+		return
+	_wait = 12
+	var m: Menu = game.menu
+	var ses: Session = game.ses
+	match m.page:
+		"title":
+			if m.code_edit and m.notice_text == "" and args.get("addr", "") == "lan": # 같은 와이파이의 방 목록에서 고른다
+				if not m._room.found.is_empty():
+					_say("lan", "FOUND " + JSON.stringify(m._room.found))
+					_press(m._parts.rooms.get_child(0).label)
+					_wait = 60
+			elif m.code_edit and m.notice_text == "":
+				m.code_edit.text = args.get("addr", "127.0.0.1")
+				_press("들어가기")
+				_wait = 60
+			elif m.notice_text == "들어가는 중이에요":
+				pass
+			elif m.notice_text != "" and args.has("stay"): # 같이 달려 줄 창: 방이 닫히면 다음 방을 기다린다
+				m.open("title")
+				m.notice("")
+			elif m.notice_text != "":
+				print("[%s] NOTICE %s" % [args.get("name", mode), m.notice_text])
+				_quit()
+			else:
+				_press("방 만들기" if mode == "host" else "참가하기")
+		"lobby":
+			if ses == null:
+				return
+			ses.link.lag = float(args.get("lag", "0")) / 1000.0
+			ses.link.jitter = float(args.get("jitter", "0")) / 1000.0
+			ses.link.loss = float(args.get("loss", "0")) / 100.0
+			if mode == "join":
+				if not ses.me.ready:
+					_press("준비")
+				return
+			if ses.total != int(args.get("total", "4")):
+				_press(args.get("total", "4"))
+			elif ses.players.size() >= int(args.get("people", "2")) and not ses.racing and ses.players.all(func(q): return q.ready):
+				_say("lobby%d" % _games, "START people=%d total=%d code=%s" % [ses.players.size(), ses.total, m.code_text])
+				if args.has("lobbyshot"):
+					_shot("lobby")
+				_press("출발!")
+				_wait = 60
+		"end":
+			if not game.race.all_finished():
+				return
+			_say("end%d" % _games, "END " + JSON.stringify(game.race.ranked().map(func(q: Racer): return [q.id, q.name, snappedf(q.finish_t, 0.001)])) + " log=" + JSON.stringify(_log()))
+			if args.has("endshot"):
+				_shot("end_%s" % args.get("name", mode))
+			_games += 1
+			if _games >= int(args.get("games", "1")):
+				_wait = 100000
+				game.get_tree().create_timer(3.0 if mode == "host" else 1.0).timeout.connect(_quit)
+			else:
+				_wait = 60
+				_press("한 판 더")
+
+
+func _log() -> Dictionary:
+	var L: Dictionary = game.ses.net.log if game.ses and game.ses.net else {}
+	return {sent = L.get("hits_sent", 0), ok = L.get("hits_ok", 0), late = L.get("hits_late", 0), snaps = L.get("snaps", 0), ms = roundi(game.ses.rtt * 1000.0) if game.ses else 0}

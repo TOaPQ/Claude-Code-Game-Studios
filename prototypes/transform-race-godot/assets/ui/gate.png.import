@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bv0rs3ssbppar"
-path="res://.godot/imported/portrait_human.png-4f2496834abac789d6c5440d0d225255.ctex"
+uid="uid://c270fv6i6tu38"
+path="res://.godot/imported/gate.png-63d934761c89322afe47201022043262.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/portrait_human.png"
-dest_files=["res://.godot/imported/portrait_human.png-4f2496834abac789d6c5440d0d225255.ctex"]
+source_file="res://assets/ui/gate.png"
+dest_files=["res://.godot/imported/gate.png-63d934761c89322afe47201022043262.ctex"]
 
 [params]
 
@@ -24,7 +24,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5
@@ -40,4 +40,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

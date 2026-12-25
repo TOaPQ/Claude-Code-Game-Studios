@@ -17,6 +17,9 @@ const PUFF_MAX := 1.25
 const BODY_SCALE := {base = 0.45, per_half = 0.65, min = 0.55, max = 1.2}
 
 var parts: Array = []
+var muted := false # 화면 없이 규칙만 돌 때
+var view_s := INF # 카메라가 따라가는 자리. 여기서 먼 곳의 조각은 만들지 않는다
+const VIEW_FAR := 95.0
 var rng := Geo.Rng.new(20261217)
 var dust_color: int = World.DUST
 var _mm := {}
@@ -127,6 +130,8 @@ func clear() -> void:
 
 ## 조각 n 개를 흩뿌린다. kind 를 비우면 먼지 색일 때 연기, 아니면 네모 조각.
 func burst(pos: Vector3, n: int, color: int, speed: float, size: float, life: float = 0.7, up: float = 1.0, dir = null, kind: String = "") -> void:
+	if muted or (view_s != INF and absf(-pos.z - view_s) > VIEW_FAR):
+		return
 	var forced := kind != ""
 	if not forced:
 		kind = "puff" if color == dust_color else "chip"
@@ -170,6 +175,8 @@ static func body_scale(F: Dictionary) -> float:
 
 ## 뒤로 뿜는 분사 불꽃: 분사구에 빛 번짐 하나, 짙은 겉불꽃, 색 불꽃, 흰 속불꽃. 달리는 몸에 붙어 따라간다
 func jet(r: Racer, color: int, size: float, y: float, side: float = 0.0, tilt: float = 0.0, reach: float = 1.0) -> void:
+	if muted:
+		return
 	var F := r.F
 	var h := r.head
 	var off: float = side * F.half * 0.45 + rand(-1, 1) * F.half * 0.08
@@ -198,7 +205,7 @@ static func _hex(linear: Color) -> int:
 
 ## 바퀴 자국 한 토막: 바닥에 누운 띠
 func skid(p: Vector3, head: float, length: float, w: float, color: int, life: float) -> void:
-	if parts.size() >= PMAX:
+	if muted or parts.size() >= PMAX or (view_s != INF and absf(-p.z - view_s) > VIEW_FAR):
 		return
 	_last = {kind = "mark", p = p, v = Vector3.ZERO, life = life, max = life, size = w, len = length, yaw = atan2(sin(head), -cos(head)), color = color, rot = 0.0, att = null, o = null}
 	parts.append(_last)

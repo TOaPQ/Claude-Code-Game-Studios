@@ -70,3 +70,18 @@ func fall() -> void: beep("sine", 700, 120, 0.7, 0.12)
 func fire() -> void:
 	beep("", 900, 80, 0.35, 0.4, true)
 	beep("sine", 140, 40, 0.3, 0.3)
+func land() -> void: beep("sine", 500, 900, 0.15, 0.1)
+func throw() -> void: beep("triangle", 700, 300, 0.12, 0.1)
+func hit() -> void:
+	beep("sawtooth", 220, 60, 0.25, 0.14)
+	beep("", 1800, 300, 0.2, 0.2, true)
+func crush() -> void: beep("", 2500, 200, 0.25, 0.25, true)
+func morph() -> void:
+	beep("sine", 300, 1200, 0.3, 0.14)
+	beep("triangle", 600, 1800, 0.35, 0.08)
+func boom() -> void:
+	beep("", 1400, 50, 0.7, 0.5, true)
+	beep("sine", 90, 30, 0.6, 0.35)
+func moo() -> void:
+	beep("sawtooth", 165, 118, 0.75, 0.09)
+	beep("sine", 330, 236, 0.75, 0.05)

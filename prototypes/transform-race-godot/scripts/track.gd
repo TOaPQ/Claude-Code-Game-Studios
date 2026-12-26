@@ -13,7 +13,7 @@ var gates: Array[float] = []
 var pads: Array[Dictionary] = [] # {type, s, u, hw, len}
 var obst: Array[Dictionary] = [] # {type, sc, s, u, hw, alive, node}
 var herds: Array[Dictionary] = []
-var fork := {a = 640.0, b = 770.0, fast = 1.0}
+var fork := {a = 676.0, b = 776.0, fast = 1.0}
 var clock := 0.0 # 소 떼 시계 (세기 시작부터 잰 시간)
 
 var world: World
@@ -125,7 +125,7 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 	var kind := int(r.next() * 3.0)
 	var s := B + 70.0
 	while s < end - 25.0:
-		if not (_near_gate(s, 16.0) or in_fork(s, 12.0)):
+		if not (_near_gate(s, 16.0) or in_fork(s, 12.0) or Course.bendy(s, 9.0)):
 			var W := Course.half_w(s)
 			var type: String = ["boost", "ramp", "mud"][kind % 3]
 			kind += 1
@@ -152,7 +152,7 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 		s = s0
 		var ok := false
 		for k in 30:
-			ok = not in_fork(s, 20.0) and Course.ridge(s) < 0.03 and Course.canyon(s) < 0.03 and Course.ridge(s + 8.0) < 0.03 and Course.canyon(s - 8.0) < 0.03 and not _near_gate(s, 22.0) and not _near_pad(s, 12.0)
+			ok = not in_fork(s, 20.0) and not Course.bendy(s, 14.0) and Course.ridge(s) < 0.03 and Course.canyon(s) < 0.03 and Course.ridge(s + 8.0) < 0.03 and Course.canyon(s - 8.0) < 0.03 and not _near_gate(s, 22.0) and not _near_pad(s, 12.0)
 			if ok:
 				break
 			s += 12.0
@@ -184,7 +184,7 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 	var k2 := 0
 	s = B + fork.a + 14.0
 	while s < B + fork.b - 8.0:
-		var u: float = fork.fast * mid + (2.4 if k2 % 2 else -2.4)
+		var u: float = fork.fast * mid + (1.0 if k2 % 2 else -1.0) * minf(2.4, Course.HALF_W * 0.25)
 		pads.append({type = "boost", s = s, u = u, hw = 1.8, len = 2.6})
 		obst.append({type = "rock", sc = false, s = s + 9.5, u = u, hw = 1.3, alive = true, rot = r.range(0.0, 6.0)})
 		s += 19.0
@@ -195,7 +195,7 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 	var n := 0
 	s = B + r.range(120.0, 190.0)
 	while n < ceili(S.count / 2.0) and s < end - 90.0:
-		if in_fork(s, 16.0) or Course.ridge(s) > 0.03 or Course.ridge(s + 20.0) > 0.03 or _near_gate(s, 20.0) or _near_pad(s, 14.0) or _near_herd(s, 16.0):
+		if Course.bendy(s, 16.0) or in_fork(s, 16.0) or Course.ridge(s) > 0.03 or Course.ridge(s + 20.0) > 0.03 or _near_gate(s, 20.0) or _near_pad(s, 14.0) or _near_herd(s, 16.0):
 			s += 14.0
 			continue
 		var u: float = (-1.0 if r.next() < 0.5 else 1.0) * (Course.half_w(s) - S.hw - 0.9)
@@ -203,9 +203,9 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 		n += 1
 		s += r.range(230.0, 330.0)
 	# 장애물: 통나무(가로로 누움)와 바위. 어떤 모습이든 같은 장애물을 다르게 푼다
-	s = B + 70.0
+	s = B + 40.0
 	while s < end - 25.0:
-		var bad := in_fork(s, 6.0) or _near_gate(s, 16.0) or _near_pad(s, 10.0) or _near_herd(s, 11.0)
+		var bad := Course.bendy(s, 14.0) or s - B < 60.0 or in_fork(s, 6.0) or _near_gate(s, 16.0) or _near_pad(s, 10.0) or _near_herd(s, 11.0)
 		if not bad:
 			for o in obst:
 				if o.sc and absf(o.s - s) < 13.0:
@@ -214,15 +214,15 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 		if not bad:
 			var W := Course.half_w(s)
 			if r.next() < 0.55:
-				var hw := r.range(2.4, minf(4.2, W - 2.2))
+				var hw := r.range(2.2, minf(4.2, W * 0.46))
 				obst.append({type = "log", sc = false, s = s, u = r.range(-1.0, 1.0) * (W - hw - 0.6), hw = hw, alive = true, rot = 0.0})
 			else:
 				var u := r.range(-1.0, 1.0) * (W - 2.0)
 				obst.append({type = "rock", sc = false, s = s, u = u, hw = 1.35, alive = true, rot = r.range(0.0, 6.0)})
-				if r.next() < 0.4 and W > 8.0:
+				if r.next() < 0.4 and W > 6.5:
 					var u2 := u - r.range(5.0, 7.0) if u > 0.0 else u + r.range(5.0, 7.0)
 					obst.append({type = "rock", sc = false, s = s, u = u2, hw = 1.2, alive = true, rot = r.range(0.0, 6.0)})
-		s += r.range(20.0, 30.0)
+		s += r.range(24.0, 36.0)
 
 
 ## 브라우저의 sort(() => rand() - 0.5) 가 여섯 개를 섞는 순서 그대로: 이진 삽입 정렬 (난수를 쓰는 횟수까지 같아야 뒤의 배치가 같다)

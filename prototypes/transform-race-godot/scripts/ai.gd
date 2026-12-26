@@ -6,7 +6,7 @@ extends RefCounted
 
 
 static func fresh(r: Racer) -> Dictionary:
-	return {wander = 0.0, base = r.u, fork = 0.0, plan = {}, wait = r.race.rnd(1, 3), corner_t = 0.0, corner_s = 0.0, err_wait = r.race.rnd(Cfg.RACE.ai_err[0], Cfg.RACE.ai_err[1]), started = false, nitro_wait = -1.0}
+	return {wander = 0.0, base = r.u, fork = 0.0, plan = {}, wait = r.race.rnd(1, 3), corner_t = 0.0, corner_s = 0.0, bend = {}, bend_mode = "", slow = false, started = false, nitro_wait = -1.0}
 
 
 ## 이 모습이 이 지름길을 쓸 수 있나
@@ -152,28 +152,49 @@ static func _around(r: Racer, target: float, l: float, r2: float, lim: float) ->
 	return r2 if ok_r else target
 
 
-## 공격: 쓸 수 있을 때 쓰되 절반은 넘긴다
+## 공격: 범위 안에 상대가 있으면 쓰되 절반 남짓은 넘긴다
 static func _attack(r: Racer, dt: float) -> void:
 	r.ai.wait -= dt
 	if r.cd > 0.0 or r.ai.wait > 0.0:
 		return
-	var A := Cfg.ATTACK
-	for o in r.race.racers:
-		if o == r or o.finished or o.fall > 0.0 or o.immune > 0.0:
-			continue
-		var d := o.s - r.s
-		if d > 0.0 and d < r.F.len + A.reach * 0.8 + o.F.len * 0.5 and absf(o.u - r.u) < r.F.half + A.width * 0.8 + o.F.half:
-			if r.race.rnd() < Cfg.AI_SKIP:
-				r.ai.wait = 1.0
-			else:
-				r.try_attack()
-			return
+	if r.race.zone_target(r, -0.5) == null:
+		return
+	if r.race.rnd() < Cfg.AI_SKIP:
+		r.ai.wait = 1.0
+	else:
+		r.try_attack()
 
 
-## 코너를 도는 동안 드리프트한 것으로 치고 가끔 가속한다. 가끔은 실수도 한다. 로켓 출발도 확률로 한다
-static func corner(r: Racer, dt: float) -> void:
+## 큰 굽이마다 한 번 정한다: 드리프트로 돌기 / 속도를 줄여 돌기 / 벽에 박기. 조향을 고쳐 돌려준다.
+## 코너를 다 돌면 드리프트한 것으로 치고 가끔 가속한다. 로켓 출발도 확률로 한다
+static func corner(r: Racer, dt: float, steer: float) -> float:
 	var R := Cfg.RACE
 	var a := r.ai
+	var c := Course.corner_at(r.s + r.v * 0.25)
+	if not c.is_empty() and (c.deg < 40.0 or c.R >= 40.0):
+		c = {}
+	if not c.is_empty() and (a.bend.is_empty() or a.bend.a != c.a):
+		var B := Cfg.AI_BEND
+		var x := r.race.rnd()
+		if c.deg < 80.0:
+			a.bend_mode = "drift" if x < 0.6 else "run"
+		else:
+			a.bend_mode = "drift" if x < B.drift else ("brake" if x < B.drift + B.brake else "crash")
+	a.bend = c
+	var on: bool = not c.is_empty() and r.stun <= 0.0 and r.crash_t <= 0.0
+	r.drifting = on and a.bend_mode == "drift" and r.v > r.top * 0.6
+	if r.drifting:
+		r.turn_dir = c.sg
+		r.ai_drift_fx(dt)
+	a.slow = on and a.bend_mode == "brake"
+	r.drift_mix = lerpf(r.drift_mix, 1.0 if r.drifting else 0.0, 1.0 - exp(-8.0 * dt))
+	if on and a.bend_mode == "crash": # 굽이 바깥으로 밀려나 벽에 박는다
+		var lim: float = Course.half_w(r.s) - r.F.half - 0.35
+		steer = -c.sg
+		if -r.u * c.sg > lim:
+			a.bend_mode = "done"
+			r.crash_wall(-c.sg)
+			r.u = -c.sg * lim
 	var k := Course.kappa(r.s)
 	var sg := signf(k) if absf(k) >= R.drift_k else 0.0
 	if sg != 0.0 and sg == a.corner_s:
@@ -183,16 +204,11 @@ static func corner(r: Racer, dt: float) -> void:
 			r.turbo(R.turbo3 if a.corner_t >= R.t3 else (R.turbo2 if a.corner_t >= R.t2 else R.turbo1))
 		a.corner_t = 0.0
 		a.corner_s = sg
-	a.err_wait -= dt
-	if a.err_wait <= 0.0:
-		a.err_wait = r.race.rnd(R.ai_err[0], R.ai_err[1])
-		if sg != 0.0 and r.race.rnd() < R.ai_err_p:
-			r.wall_k = 0.72
-			r.fx.burst(r.world_pos(), 8, r.fx.dust_color, 4, 0.25, 0.5)
 	if r.race.go_at >= 0.0 and not a.started:
 		a.started = true
 		if r.race.rnd() < R.ai_start:
 			r.turbo(R.start)
+	return steer
 
 
 static func nitro(r: Racer, dt: float) -> void:

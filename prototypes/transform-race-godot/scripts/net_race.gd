@@ -22,7 +22,7 @@ const HIT_WAIT := 0.8 # 맞았다는 답을 기다리는 시간
 const HIT_SLACK_S := 5.0 # 맞은 쪽에서 볼 때 이보다 멀면 무효 (소식이 크게 늦은 경우)
 const HIT_SLACK_U := 3.0
 
-enum F {DRIFT = 1, TURBO = 2, NITRO = 4, FALL = 8, FLY = 16, RIDE = 32, RIDDEN = 64, FIN = 128, HEAD = 256, LAUNCHED = 512, TURN_R = 1024, SPIN_R = 2048, SLIDE_AI = 4096}
+enum F {DRIFT = 1, TURBO = 2, NITRO = 4, FALL = 8, FLY = 16, RIDE = 32, RIDDEN = 64, FIN = 128, HEAD = 256, LAUNCHED = 512, TURN_R = 1024, SPIN_R = 2048, BUMP = 4096}
 
 var race: Race
 var my_id := 1
@@ -83,7 +83,7 @@ func owner_of(id: int) -> int:
 
 func _bits(r: Racer) -> int:
 	return (F.DRIFT if r.drifting else 0) | (F.TURBO if r.turbo_t > 0.0 else 0) | (F.NITRO if r.nitro_t > 0.0 else 0) | (F.FALL if r.fall > 0.0 else 0) | (F.FLY if not r.fly.is_empty() else 0) \
-		| (F.RIDE if r.ride else 0) | (F.RIDDEN if r.ridden_t > 0.0 else 0) | (F.FIN if r.finished else 0) | (F.HEAD if r.use_head else 0) | (F.LAUNCHED if r.launched else 0) | (F.TURN_R if r.turn_dir > 0.0 else 0) | (F.SPIN_R if r.spin > 0.0 else 0)
+		| (F.RIDE if r.ride else 0) | (F.RIDDEN if r.ridden_t > 0.0 else 0) | (F.FIN if r.finished else 0) | (F.HEAD if r.use_head else 0) | (F.LAUNCHED if r.launched else 0) | (F.TURN_R if r.turn_dir > 0.0 else 0) | (F.SPIN_R if r.spin > 0.0 else 0) | (F.BUMP if r.bump > 0.0 else 0)
 
 
 ## 상태 한 묶음: [1][판 번호][선수 수] 그리고 선수마다 잰 시각과 자리와 속도 (한 명에 38바이트)
@@ -109,14 +109,14 @@ func _pack(list: Array) -> PackedByteArray:
 		b.put_half(r.turn_now)
 		b.put_half(r.get_meta("acc", 0.0))
 		b.put_half(r.get_meta("acu", 0.0))
-		b.put_u8(roundi(clampf(r.wind / Cfg.FEEL.wind, 0.0, 1.0) * 255.0))
+		b.put_u8(roundi(clampf(r.wind, 0.0, 1.0) * 255.0))
 		b.put_u8(roundi(clampf(r.sk_t / 2.0, 0.0, 1.0) * 255.0))
 		b.put_half(r.stun)
 		b.put_half(r.immune)
 		if bits & F.FALL:
 			b.put_half(r.fall)
 		if bits & F.FLY:
-			for k in [r.fly.t, r.fly.T, r.fly.H, r.fly.D * r.fly.side, r.fly.v, r.fly.land]:
+			for k in [r.fly.t, r.fly.T, r.fly.H, r.fly.D * r.fly.side, r.fly.land]:
 				b.put_half(k)
 		if bits & F.RIDE:
 			b.put_u8(r.ride.id)
@@ -148,7 +148,7 @@ func _unpack(data: PackedByteArray) -> Array:
 		q.turn = b.get_half()
 		q.acc = b.get_half()
 		q.acu = b.get_half()
-		q.wind = b.get_u8() / 255.0 * Cfg.FEEL.wind
+		q.wind = b.get_u8() / 255.0
 		q.sk_t = b.get_u8() / 255.0 * 2.0
 		q.stun = b.get_half()
 		q.immune = b.get_half()
@@ -156,9 +156,10 @@ func _unpack(data: PackedByteArray) -> Array:
 		q.fly = {}
 		if q.bits & F.FLY:
 			var w := []
-			for k in 6:
+			for k in 5:
 				w.append(b.get_half())
-			q.fly = {t = w[0], T = w[1], H = w[2], side = signf(w[3]), D = absf(w[3]), v = w[4], land = w[5]}
+			q.fly = {t = w[0], T = w[1], H = w[2], side = signf(w[3]), D = absf(w[3]), land = w[4]}
+			q.fly.s0 = q.s + Cfg.FLY.back * smoothstep(0.0, 1.0, 1.0 - w[0] / w[1]) # 맞은 자리
 		q.ride = b.get_u8() if q.bits & F.RIDE else -1
 		if is_finite(q.s) and is_finite(q.t):
 			out.append(q)
@@ -173,7 +174,11 @@ func after_step(dt: float) -> void:
 	for r in race.racers:
 		if not r.local:
 			continue
-		r.set_meta("acc", lerpf(r.get_meta("acc", 0.0), clampf((r.v - float(r.get_meta("pv", r.v))) / maxf(dt, 0.001), -30.0, 30.0), 1.0 - exp(-12.0 * dt)))
+		var dv: float = r.v - float(r.get_meta("pv", r.v))
+		if absf(dv) > 60.0 * dt: # 맞거나 벽에 박아 한순간에 바뀐 속도: 앞으로도 그렇게 줄어들 것으로 보면 안 된다
+			dv = 0.0
+			r.set_meta("acc", 0.0)
+		r.set_meta("acc", lerpf(r.get_meta("acc", 0.0), clampf(dv / maxf(dt, 0.001), -30.0, 30.0), 1.0 - exp(-12.0 * dt)))
 		r.set_meta("pv", r.v)
 		var vu := r.lat_v + r.u_vel
 		r.set_meta("acu", lerpf(r.get_meta("acu", 0.0), clampf((vu - float(r.get_meta("pvu", vu))) / maxf(dt, 0.001), -40.0, 40.0), 1.0 - exp(-ACU_LP * dt)))
@@ -234,16 +239,15 @@ func predict(q: Dictionary, r: Racer, now: float) -> Dictionary:
 	var fly: Dictionary = q.fly
 	if not fly.is_empty():
 		var f := minf(age, fly.t)
-		o.s += fly.v * f / sqrt(1.0 + pow(Course.dcx(q.s + fly.v * f * 0.5), 2.0))
+		o.s = Racer.fly_s(fly.s0, (fly.t - f) / fly.T)
 		o.u += (fly.land - o.u) * (1.0 - exp(-3.0 * f))
 		o.fly_t = fly.t - age
-		o.v = fly.v
+		o.v = 0.0
 		o.rel = 0.0
-		if o.fly_t <= 0.0: # 받은 뒤에 이미 땅에 내렸다: 거의 멈춘 데서 다시 붙는 중
+		if o.fly_t <= 0.0: # 받은 뒤에 이미 땅에 내렸다: 멈춘 데서 다시 붙는 중
 			var g := -float(o.fly_t)
-			var v0: float = r.top * Cfg.FLY.land_v
-			o.v = v0 + r.F.accel * 0.6 * g
-			o.s += (v0 + o.v) * 0.5 * g
+			o.v = r.F.accel * g
+			o.s += o.v * 0.5 * g
 			o.y = 0.0
 		return o
 	if q.fall > 0.0:
@@ -319,6 +323,8 @@ func follow(r: Racer, dt: float) -> void:
 	r.launched = bool(q.bits & F.LAUNCHED)
 	r.spin = 1.0 if q.bits & F.SPIN_R else -1.0
 	r.wind = maxf(0.0, q.wind - age)
+	r.wind_t0 = Cfg.FEEL.wind if r.human else Cfg.ATTACK.ai_wind
+	r.bump = maxf(0.0, r.bump - dt)
 	if r.wind > 0.0:
 		r.wind_form = r.form
 	r.sk_t = maxf(0.0, q.sk_t - age)
@@ -357,8 +363,10 @@ func follow(r: Racer, dt: float) -> void:
 	r.turbo_t = 0.2 if q.bits & F.TURBO else 0.0
 	r.nitro_t = 0.3 if q.bits & F.NITRO else 0.0
 	if race.near(r, Fx.VIEW_FAR):
-		if r.drifting:
+		if r.drifting and r.use_head:
 			r.drift_fx(dt, q.tier, g.tier)
+		elif r.drifting:
+			r.ai_drift_fx(dt)
 		if r.turbo_t > 0.0:
 			r._turbo_fx(dt)
 		if r.nitro_t > 0.0:
@@ -382,7 +390,11 @@ func _changed(r: Racer, a, q: Dictionary) -> void:
 	var up: int = q.bits & ~a.bits
 	if up & F.NITRO:
 		r.nitro_start_fx()
-	if up & F.DRIFT:
+	if up & F.BUMP:
+		r.bump = Cfg.CRASH.bump
+		r.bump_sd = signf(q.u)
+		r.crash_fx()
+	if up & F.DRIFT and q.bits & F.HEAD:
 		r.turn_dir = 1.0 if q.bits & F.TURN_R else -1.0
 		r.drift_start_fx()
 	if up & F.FLY:
@@ -398,17 +410,17 @@ func _changed(r: Racer, a, q: Dictionary) -> void:
 # ───────── 공격 ─────────
 
 ## 내 화면에서 남의 선수에게 닿았다: 그 선수를 계산하는 쪽에 알리고, 답이 오기 전에 먼저 날아가는 그림을 보여 준다
-func send_hit(by: Racer, o: Racer, st: float, push: float, up: float) -> void:
+func send_hit(by: Racer, o: Racer, st: float, push: float, up: float) -> bool:
 	var g: Dictionary = ghosts[o.id]
 	var now := race.t
 	if o.immune > 0.1 or o.fall > 0.0 or o.finished or now < g.pend_until or g.snap == null:
-		return
+		return false
 	g.pend_until = now + HIT_WAIT
 	log.hits_sent += 1
-	send_msg.call(owner_of(o.id), ["hit", by.id, o.id, st, push, up, by.form, snappedf(by.s, 0.01), snappedf(by.u, 0.01), snappedf(now, 0.001)])
+	send_msg.call(owner_of(o.id), ["hit", by.id, o.id, st, push, up, by.form, snappedf(by.s, 0.01), snappedf(by.u, 0.01), snappedf(now, 0.001), snappedf(by.head if by.use_head else atan(Course.dcx(by.s)), 0.001)])
 	var size_d := Cfg.size_diff(by.form, o.form)
 	if by.form == "capybara" or size_d <= -int(Cfg.SIZE.shrug):
-		return
+		return true
 	var E := Cfg.FEEL
 	var k := clampf(sqrt(by.F.mass / o.F.mass), E.k_min, E.k_max)
 	var q: Dictionary = g.snap.duplicate()
@@ -419,6 +431,7 @@ func send_hit(by: Racer, o: Racer, st: float, push: float, up: float) -> void:
 	g.guess_until = now + HIT_WAIT
 	_changed(o, g.snap, q)
 	g.snap = q
+	return true
 
 
 func on_msg(from: int, m: Array) -> void:
@@ -430,13 +443,10 @@ func on_msg(from: int, m: Array) -> void:
 				return
 			var res := ""
 			var then := _was_at(o, float(m[9]))
-			var ds: float = then.x - float(m[7])
-			var du: float = then.y - float(m[8])
-			var F1: Dictionary = Cfg.form(m[6])
-			var far: bool = ds < -0.2 - HIT_SLACK_S or ds > F1.len + Cfg.ATTACK.reach + o.F.len * 0.5 + HIT_SLACK_S or absf(du) > F1.half + Cfg.ATTACK.width + o.F.half + HIT_SLACK_U
-			log.off_s.append(maxf(0.0, maxf(-0.2 - ds, ds - (F1.len + Cfg.ATTACK.reach + o.F.len * 0.5))))
-			log.off_u.append(maxf(0.0, absf(du) - (F1.half + Cfg.ATTACK.width + o.F.half)))
-			if far:
+			var off := Race.zone_gap(Cfg.form(m[6]), float(m[7]), float(m[8]), float(m[10]), o.F, then.x, then.y, Cfg.ATTACK.lock)
+			log.off_s.append(off.x)
+			log.off_u.append(off.y)
+			if off.x > HIT_SLACK_S or off.y > HIT_SLACK_U:
 				log.hits_late += 1
 			else:
 				res = o.hit(m[3], m[4], m[5], by, m[6])

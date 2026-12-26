@@ -271,7 +271,7 @@ func _draw_gauges(W: float, H: float) -> void:
 	# 부스터: 다섯 칸. 가득 차면 노랗게 바뀌고 들썩인다
 	var on := pl.nitro_t > 0.0
 	var full := pl.nitro >= 1.0
-	var k: float = pl.nitro_t / Cfg.NITRO.time if on else pl.nitro
+	var k: float = pl.nitro_t / pl.nitro_max if on else pl.nitro
 	var nt := Rect2(W * 0.5 + (-16.0 - 135.0) * z, H - (20.0 + 26.0) * z, 270.0 * z, 26.0 * z)
 	var wig := 1.0 + (0.06 * (0.5 - 0.5 * cos(TAU * clock / 0.5)) if full and not on else 0.0)
 	var c := nt.get_center()

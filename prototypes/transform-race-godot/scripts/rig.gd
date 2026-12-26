@@ -7,7 +7,8 @@
 class_name Rig
 extends Node3D
 
-## 걸음 박자의 한계: 초당 GAIT_FMAX 걸음을 넘으면 박자는 거기서 멈추고 발이 땅에 붙은 비율을 줄인다. 몸통 끄덕임은 위아래 가속이 GAIT_ACC (m/s2) 를 넘지 않게 줄인다.
+## 걸음 박자의 한계: 초당 fmax (없으면 GAIT_FMAX) 걸음을 넘으면 박자는 거기서 멈추고 발이 땅에 붙은 비율을 줄인다. 몸통 끄덕임은 위아래 가속이 acc (없으면 GAIT_ACC, m/s2) 를 넘지 않게 줄인다.
+## 2026-12-27 "큰 동물들은 사실상 걸어가는 느낌": 종마다 fmax 를 두어 보폭을 키우고 공중에 뜨는 시간을 늘렸다
 const GAIT_FMAX := 8.0
 const GAIT_ACC := 50.0
 ## 뼈 번호는 2026-12-24 에 승인된 실사 기반 모델 것이다. 꺾이는 쪽이 2 나 -2 면 그 부호로 고정하고, 1 이나 -1 이면 모델의 선 자세에서 읽되 다리가 거의 곧을 때만 표의 값을 쓴다.
@@ -15,18 +16,27 @@ const GAIT_ACC := 50.0
 ## gait: duty = 발이 땅에 붙은 비율, half = 발이 몸 밑에서 앞뒤로 가는 거리의 반(m), off = 다리별 박자, tz = 앞뒤 발이 딛는 가운데 자리, meta = 발등뼈 각도(기본, 앞뒤에 따라, 들 때), heel = 뒤꿈치로 짚을 때 발이 서는 각의 한계
 ## hz 가 있으면 박자가 고정이고 빨라질수록 보폭만 는다
 const RIGC := {
-	rhino = {key = "rhinoR", chains = [[9, 10, 11, 2], [13, 14, 15, 2], [17, 18, 19, -2], [21, 22, 23, -2]], gait = {duty = 0.36, half = 0.4, drop = 0.08, lift = [0.09, 0.1], curl = [0.35, 0.25], off = [0.5, 0.62, 0.0, 0.12], tz = [-0.2, 1.6]}, bob = 0.05, bob_n = 1.0, pitch = 0.035, head = [4], nod = 0.05, hit = -0.35},
-	capybara = {key = "capybaraR", chains = [[6, 7, 8, 1], [10, 11, 12, 1], [17, 18, 19, -1], [14, 15, 16, -1]], gait = {duty = 0.34, half = 0.2, drop = 0.04, lift = [0.055, 0.06], curl = [0.35, 0.3], off = [0.62, 0.52, 0.0, 0.1]}, bob = 0.035, bob_n = 1.0, pitch = 0.07, head = [4], nod = 0.05, hit = -0.3},
-	human = {key = "humanR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {duty = 0.22, half = 0.5, drop = 0.05, lift = [0.34, 0.34], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.05, bob_n = 2.0, spine = [21], lean = 0.2, arms = [[31, 32, 1.0, 0.5], [55, 56, -1.0, 0.0]], arm_down = 0.72, arm_swing = 0.85, arm_fwd = -0.1, elbow = 1.5, elbow_k = [0.8, 0.2], head = [26], nod = 0.04, hit = 0.2},
-	trex = {key = "trexR", chains = [[3, 4, 5, 1, 3, 6], [12, 13, 15, 1, 12, 16]], gait = {duty = 0.56, half = 1.5, drop = 0.15, lift = [0.7, 0.7], curl = [0.5, 0.5], off = [0.0, 0.5], meta = [0.6, 0.35, 0.9]}, bob = 0.14, bob_n = 2.0, sway = 0.05, spine = [21], lean = 0.05, arms = [[31, 32, -1.0, 0.5], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.25, elbow = -0.2, head = [26], nod = 0.06, hit = -0.5, tail_b = [78, 79, 80, 81, 82]},
-	kangaroo = {key = "kangarooR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {duty = 0.3, half = 0.5, drop = 0.1, lift = [0.4, 0.4], curl = [0.7, 0.7], heel = 0.12, off = [0.0, 0.03]}, hop = 0.55, hz = 1.93, spine = [21], lean = 0.3, arms = [[31, 32, -1.0, 0.0], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.0, elbow = 0.0, head = [26], nod = 0.05, hit = 0.3, tail_b = [78, 79, 80, 81], tail_up = [0.4, 0.4, 0.06]},
-	elephant = {key = "elephantR", chains = [[5, 6, -1, 2, 7], [9, 10, -1, 2, 11], [34, 35, -1, 2], [37, 38, -1, 2]], gait = {duty = 0.42, half = 0.82, drop = 0.08, lift = [0.26, 0.3], curl = [0.75, 0.4], off = [0.25, 0.75, 0.0, 0.5]}}, # 실제 코끼리 걸음 (Hutchinson 2006): 네 발이 1/4 박자씩, 네 발이 다 뜨는 순간은 없다
-	giraffe = {key = "giraffeR", chains = [[17, 18, 19, 2], [23, 24, 25, 2], [35, 36, 37, -2], [41, 42, 43, -2]], gait = {duty = 0.38, half = 0.9, drop = 0.07, lift = [0.45, 0.4], curl = [0.5, 0.0], off = [0.66, 0.35, 0.0, 0.19]}}, # 실제 기린 달리기 (Basu 2019): 회전 갤럽
-	goose = {key = "gooseR", chains = [[2, 3, 4, 1], [6, 7, 8, 1]], gait = {duty = 0.4, half = 0.14, drop = 0.01, lift = [0.13, 0.13], curl = [0.8, 0.8], off = [0.0, 0.5]}, bob = 0.02, bob_n = 2.0, sway = 0.16, neck = [10, 11], head = [12], nod = 0.12, hit = -0.9},
+	rhino = {key = "rhinoR", chains = [[9, 10, 11, 2], [13, 14, 15, 2], [17, 18, 19, -2], [21, 22, 23, -2]], gait = {duty = 0.36, half = 0.62, fmax = 3.7, drop = 0.1, lift = [0.26, 0.26], curl = [0.7, 0.6], off = [0.5, 0.62, 0.0, 0.12], tz = [-0.2, 1.6]}, bob = 0.13, acc = 90.0, bob_n = 1.0, pitch = 0.085, head = [4], nod = 0.05, hit = -0.35},
+	capybara = {key = "capybaraR", chains = [[6, 7, 8, 1], [10, 11, 12, 1], [17, 18, 19, -1], [14, 15, 16, -1]], gait = {duty = 0.34, half = 0.26, fmax = 4.8, drop = 0.04, lift = [0.1, 0.1], curl = [0.6, 0.5], off = [0.62, 0.52, 0.0, 0.1]}, bob = 0.09, acc = 90.0, bob_n = 1.0, pitch = 0.12, head = [4], nod = 0.05, hit = -0.3},
+	human = {key = "humanR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {duty = 0.22, half = 0.55, fmax = 3.6, drop = 0.05, lift = [0.34, 0.34], curl = [0.5, 0.5], off = [0.0, 0.5]}, bob = 0.05, bob_n = 2.0, spine = [21], lean = 0.2, arms = [[31, 32, 1.0, 0.5], [55, 56, -1.0, 0.0]], arm_down = 0.72, arm_swing = 0.85, arm_fwd = -0.1, elbow = 1.5, elbow_k = [0.8, 0.2], head = [26], nod = 0.04, hit = 0.2},
+	trex = {key = "trexR", chains = [[3, 4, 5, 1, 3, 6], [12, 13, 15, 1, 12, 16]], gait = {duty = 0.56, half = 1.75, fmax = 2.5, drop = 0.2, lift = [1.0, 1.0], curl = [0.5, 0.5], off = [0.0, 0.5], meta = [0.6, 0.35, 0.9]}, bob = 0.2, acc = 170.0, bob_n = 2.0, sway = 0.09, spine = [21], lean = 0.05, arms = [[31, 32, -1.0, 0.5], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.25, elbow = -0.2, head = [26], nod = 0.06, hit = -0.5, tail_b = [78, 79, 80, 81, 82]},
+	kangaroo = {key = "kangarooR", chains = [[3, 4, 5, 1], [12, 13, 15, 1]], gait = {duty = 0.3, half = 0.5, drop = 0.1, lift = [0.4, 0.4], curl = [0.7, 0.7], heel = 0.12, off = [0.0, 0.03]}, hop = 0.75, hz = 2.2, spine = [21], lean = 0.3, arms = [[31, 32, -1.0, 0.0], [55, 56, 1.0, 0.0]], arm_down = 0.0, arm_swing = 0.0, elbow = 0.0, head = [26], nod = 0.05, hit = 0.3, tail_b = [78, 79, 80, 81], tail_up = [0.4, 0.4, 0.06]},
+	elephant = {key = "elephantR", chains = [[5, 6, -1, 2, 7], [9, 10, -1, 2, 11], [34, 35, -1, 2], [37, 38, -1, 2]], gait = {duty = 0.42, half = 1.05, fmax = 3.1, drop = 0.12, lift = [0.5, 0.45], curl = [1.0, 0.6], off = [0.5, 0.64, 0.0, 0.14]}}, # 뒷발 둘, 이어서 앞발 둘. 실제 코끼리(Hutchinson 2006)는 네 발이 1/4 박자씩이고 뜨지 않지만, 이 빠르기에서는 걷는 것처럼 보여 바꿨다
+	giraffe = {key = "giraffeR", chains = [[17, 18, 19, 2], [23, 24, 25, 2], [35, 36, 37, -2], [41, 42, 43, -2]], gait = {duty = 0.38, half = 1.05, fmax = 2.9, drop = 0.09, lift = [0.45, 0.4], curl = [0.5, 0.0], off = [0.66, 0.35, 0.0, 0.19]}}, # 실제 기린 달리기 (Basu 2019): 회전 갤럽
+	goose = {key = "gooseR", chains = [[2, 3, 4, 1], [6, 7, 8, 1]], gait = {duty = 0.4, half = 0.17, fmax = 5.6, drop = 0.01, lift = [0.15, 0.15], curl = [0.8, 0.8], off = [0.0, 0.5]}, bob = 0.02, bob_n = 2.0, sway = 0.16, neck = [10, 11], head = [12], nod = 0.12, hit = -0.9},
 }
 
 const GIR_NECK := [3, 4, 5, 6, 7]
 const ELE_TRUNK := [15, 16, 17, 18, 19, 20]
+
+## 드리프트 자세. 몸은 달리던 쪽보다 안쪽으로 틀어져 옆으로 미끄러지므로, 다리는 미끄러지는 쪽(바깥 앞)으로 쭉 뻗어 버틴다 (2026-12-27 "그냥 다리를 쭉 뻗는 모션으로").
+## out, inn = 바깥쪽과 안쪽 다리를 뻗는 거리 (다리 길이에 대한 비율), fwd = 앞다리는 앞으로 뒷다리는 뒤로 벌리는 비율, roll = 몸을 안쪽으로 더 눕히는 각, pitch = 가슴을 드는 각
+const SKID := {
+	human = {out = 0.86, inn = 0.62, fwd = 0.0, roll = 0.34, pitch = 0.05}, trex = {out = 0.74, inn = 0.4, fwd = 0.0, roll = 0.06, pitch = 0.0},
+	kangaroo = {out = 0.92, inn = 0.84, fwd = 0.0, roll = 0.3, pitch = 0.12}, goose = {out = 0.8, inn = 0.7, fwd = 0.0, roll = 0.2, pitch = 0.35},
+	capybara = {out = 0.5, inn = 0.2, fwd = 0.72, roll = -0.12, pitch = 0.0}, rhino = {out = 0.66, inn = 0.44, fwd = 0.4, roll = 0.0, pitch = 0.0},
+	elephant = {out = 0.6, inn = 0.4, fwd = 0.34, roll = 0.0, pitch = 0.0}, giraffe = {out = 0.6, inn = 0.42, fwd = 0.3, roll = 0.0, pitch = 0.0},
+}
 
 var form: String
 var C: Dictionary
@@ -49,6 +59,7 @@ var _dy := 0.0 # 다리를 마지막으로 풀 때의 몸통 높이
 var _st := 0.0 # 앞발을 들고 일어선 정도 (코끼리)
 var _root_h := 0.0 # 몸통 뼈의 높이
 var _t := 0.0
+var _skid := {} # 드리프트로 다리를 뻗은 정도 {k, dir, at = 다리마다 발을 짚는 자리 (옆, 앞뒤), drop = 몸이 내려오는 거리}
 var _loose: Array = [] # 다리가 아닌 뼈 [번호, 뿌리에서의 깊이]: 날아갈 때 축 늘어진다
 ## 공격 동작이 모델 전체를 옮기는 만큼 (자리, 좌우 회전)
 var off_pos := Vector3.ZERO
@@ -215,9 +226,13 @@ static func _len(a: Vector3, b: Vector3) -> float:
 
 ## sp = 모델이 바라보는 쪽으로 실제로 나아간 속도(m/s), run = 0..1 달리는 정도, t = 시간
 ## lean = 조향과 드리프트로 몸이 기우는 각 (x 앞뒤, y 좌우). 모델째 기울이면 안쪽 발이 땅에 묻히므로 몸통 뼈만 기울이고 다리를 다시 푼다
+## frozen = 걸음을 멈춘 채 둔다 (드리프트)
 ## 이어서 skill() 이나 limp() 로 자세를 얹고, 마지막에 apply() 를 부른다
-func animate(sp: float, dt: float, run: float, t: float, lean := Vector2.ZERO) -> void:
-	_gait_step(sp, dt, run)
+func animate(sp: float, dt: float, run: float, t: float, lean := Vector2.ZERO, frozen := false) -> void:
+	if frozen: # 드리프트 중에는 걷지 않는다: 다리를 뻗은 채 미끄러진다
+		_hz = 0.0
+	else:
+		_gait_step(sp, dt, run)
 	for i in _e.size():
 		_e[i] = Vector3.ZERO
 	_q.clear()
@@ -231,10 +246,36 @@ func animate(sp: float, dt: float, run: float, t: float, lean := Vector2.ZERO) -
 		"giraffe": _walk_giraffe(run, t)
 		_: _walk(run)
 	if absf(lean.x) + absf(lean.y) > 0.004:
-		var lim: float = 0.13 * _legs[0].R.y / _hip_w
+		var lim: float = (0.13 + 0.12 * _skid.get("k", 0.0)) * _legs[0].R.y / _hip_w
 		var rz := clampf(lean.y, -lim, lim)
 		_e[0] += Vector3(lean.x, 0.0, rz)
-		_sink(-_hip_w * absf(sin(rz)) * 0.25, _st)
+		_sink(-_hip_w * absf(sin(rz)) * 0.25 - _skid.get("drop", 0.0), _st)
+
+
+## 드리프트 자세를 정한다. animate() 보다 먼저 부른다. 돌려주는 값은 몸을 더 기울이는 각 (x 앞뒤, y 안쪽으로)
+func skid(k: float, dir: float) -> Vector2:
+	if k < 0.02:
+		_skid = {}
+		return Vector2.ZERO
+	var S: Dictionary = SKID[form]
+	var n := _legs.size()
+	var at: Array[Vector2] = []
+	var drop := 0.0
+	for i in n:
+		var L: Dictionary = _legs[i]
+		var toed: bool = L.toe >= 0
+		var ln: float = L.L1 + L.Lc + L.Lm * 0.9 if toed else L.L1 + L.L2
+		var outer: bool = signf(L.R.x) == -dir
+		var m: float = S.out if outer else S.inn
+		var hind := n == 4 and i >= 2
+		var x := -0.81 * dir * m * ln
+		var z: float = (0.0 if hind else -0.58 * m * ln) + ((1.0 if hind else -1.0) * S.fwd * ln if n == 4 else 0.0)
+		at.append(Vector2(x, z))
+		if outer: # 뻗은 다리가 곧게 펴지는 높이까지 몸이 내려온다
+			var q := minf(0.97, Vector2(x, z).length() / (ln * 0.985))
+			drop = maxf(drop, L.R.y - (0.0 if toed else L.E.y) - ln * 0.985 * sqrt(1.0 - q * q))
+	_skid = {k = k, dir = dir, at = at, drop = drop * k}
+	return Vector2(S.pitch, S.roll) * k
 
 
 ## 뼈에 적용
@@ -250,7 +291,7 @@ func _walk(run: float) -> void:
 	var u := fposmod(_cyc, 1.0)
 	var bob: float = C.get("bob", 0.0)
 	var bob_n: float = C.get("bob_n", 1.0)
-	var amp := minf(1.0, GAIT_ACC / (bob * pow(TAU * bob_n * _hz, 2.0))) if bob > 0.0 and _hz > 0.0 else 1.0
+	var amp := minf(1.0, C.get("acc", GAIT_ACC) / (bob * pow(TAU * bob_n * _hz, 2.0))) if bob > 0.0 and _hz > 0.0 else 1.0
 	var dy: float = -gait.drop * run
 	if C.has("hop"): # 딛을 때 웅크리고, 뜰 때 포물선
 		dy += C.hop * run * (sin(PI * (u - gait.duty) / (1.0 - gait.duty)) if u > gait.duty else -0.25 * sin(PI * u / gait.duty))
@@ -281,9 +322,9 @@ func _walk(run: float) -> void:
 
 func _walk_giraffe(run: float, t: float) -> void:
 	var w := TAU * _cyc
-	var dy: float = -gait.drop * run + 0.06 * run * sin(w + 0.6)
+	var dy: float = -gait.drop * run + 0.17 * run * sin(w + 0.6)
 	_root_h = _root_y + dy
-	_e[0].x = 0.06 * run * sin(w - 0.9)
+	_e[0].x = 0.1 * run * sin(w - 0.9)
 	_legs_ik(dy, 0.0)
 	for k in GIR_NECK.size():
 		_e[GIR_NECK[k]].x = 0.075 * run * sin(w - 2.2 - k * 0.35) + (0.12 * run if k == 0 else 0.0)
@@ -324,11 +365,29 @@ func steps() -> float:
 	return _cyc
 
 
+## 다리마다 지금까지 디딘 횟수
+func landed() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for o in C.gait.off:
+		out.append(floori(_cyc + o))
+	return out
+
+
+## 걷고 있는가 (멈춰 있거나 드리프트로 미끄러지는 중이 아닌가)
+func stepping() -> bool:
+	return _hz > 0.0
+
+
+## 다리 i 가 딛는 가운데 자리 (모델 좌표, 땅 높이)
+func foot_rest(i: int) -> Vector3:
+	return Vector3(_legs[i].R.x, 0.0, _legs[i].E.z)
+
+
 ## 속도 sp 로 달릴 때 초당 걸음 수 (c = RIGC 의 한 줄)
 static func pace(c: Dictionary, sp: float, run: float) -> float:
 	if c.has("hz"):
 		return c.hz * minf(1.0, sp / 4.0)
-	return sp / maxf(maxf(2.0 * c.gait.half * run / c.gait.duty, sp / GAIT_FMAX), 0.05) * minf(1.0, sp / 1.5)
+	return sp / maxf(maxf(2.0 * c.gait.half * run / c.gait.duty, sp / c.gait.get("fmax", GAIT_FMAX)), 0.05) * minf(1.0, sp / 1.5)
 
 
 ## 걸음 박자를 속도에 맞춘다: 초당 걸음 수와 발이 땅에 붙은 비율
@@ -363,7 +422,9 @@ func _to(i: int, axis: int, v: float, k: float) -> void:
 ## 동작은 그 동물의 실제 행동에서 왔다: 사람 = 던지기, 코뿔소 = 돌진 뒤 뿔로 치켜올리기, 기린 = 목 후려치기, 캥거루 = 꼬리로 버티고 두 발 차기,
 ## 코끼리 = 앞발 들고 내리찍기, 카피바라 = 퍼지기, 거위 = 목 빼고 날개 펴기, 티라노 = 물고 휘두르기
 func skill(air: float, wind: float, q: float, aim: float) -> void:
-	if air > 0.0:
+	if not _skid.is_empty():
+		_skid_pose(_skid.k, _skid.dir)
+	elif air > 0.0:
 		_jump_pose(air, _t)
 	var A := _s(wind) if wind > 0.0 else (1.0 - _s(q / 0.18) if q >= 0.0 else 0.0)
 	if A <= 0.0 and q < 0.0:
@@ -501,6 +562,31 @@ func _wings(k: float, fl: float) -> void:
 		_q[wg[0]] = Quaternion(Vector3.BACK, sd * fl) * Quaternion(Vector3.UP, sd * 1.4 * k) * Quaternion(Vector3.BACK, -sd * 1.5708 * k)
 
 
+## 드리프트 때 다리 말고 몸 위쪽 (k = 0..1, dir = 도는 쪽)
+func _skid_pose(k: float, dir: float) -> void:
+	match form:
+		"human": # 안쪽 손은 땅을 스치고 바깥쪽 팔은 뒤로 치켜든다
+			var r := dir > 0.0
+			_arm_pose(31, 32, Vector3(-0.75, 0.5 if r else -0.75, 0.25), Vector3(-0.9, 0.55 if r else -0.8, 0.1), k)
+			_arm_pose(55, 56, Vector3(0.75, -0.75 if r else 0.5, 0.25), Vector3(0.9, -0.8 if r else 0.55, 0.1), k)
+			_to(21, 0, -0.1, k)
+		"goose": # 물 위에 내려앉는 거위: 두 발을 앞으로 뻗고 날개를 펴서 버틴다
+			_wings(k, k * (0.55 + 0.12 * sin(_t * 30.0)))
+			_to(10, 0, 0.35, k)
+			_to(12, 0, -0.3, k)
+		"kangaroo":
+			_to(21, 0, 0.25, k)
+			for j in C.tail_b.size():
+				_to(C.tail_b[j], 0, 0.12 if j else 0.1, k)
+		"trex":
+			for i in C.tail_b:
+				_e[i].y += 0.2 * dir * k
+			_e[26].y -= 0.35 * dir * k
+		"giraffe":
+			for i in GIR_NECK:
+				_e[i].z -= 0.11 * dir * k
+
+
 ## 떠 있을 때의 자세 (k = 0..1)
 func _jump_pose(k: float, t: float) -> void:
 	match form:
@@ -579,8 +665,15 @@ func _legs_ik(dy: float, st: float) -> void:
 			fy += 0.9 * st
 			fz -= 0.5 * st
 			sw = maxf(sw, st)
+		var fx := 0.0
+		if not _skid.is_empty(): # 드리프트: 발을 미끄러지는 쪽으로 멀리 짚는다
+			var k: float = _skid.k
+			fx = _skid.at[i].x * k
+			fz = lerpf(fz, _skid.at[i].y, k)
+			fy *= 1.0 - k
+			sw *= 1.0 - k
 		var rv: Vector3 = b0 * (L.R - o0)
-		var rd: Vector3 = b0i * Vector3(L.R.x - o0.x - rv.x, L.E.y + fy - o0.y - dy - rv.y, (gait.tz[fi] if gait.has("tz") else L.E.z) + fz - o0.z - rv.z)
+		var rd: Vector3 = b0i * Vector3(L.R.x + fx - o0.x - rv.x, L.E.y + fy - o0.y - dy - rv.y, (gait.tz[fi] if gait.has("tz") else L.E.z) + fz - o0.z - rv.z)
 		var lz := atan2(rd.x, -rd.y)
 		rd.y = -Vector2(rd.x, rd.y).length()
 		if L.toe >= 0: # 엉덩이-무릎-발목-발가락 세 마디: 발가락을 땅 목표에 놓고 발등뼈 각을 정한 뒤 나머지 두 마디를 푼다

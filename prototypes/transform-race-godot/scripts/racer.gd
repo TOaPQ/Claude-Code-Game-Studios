@@ -50,6 +50,7 @@ var wall_t := 0.0
 var scrape_until := 0.0
 var nitro := 0.0
 var nitro_t := 0.0
+var nitro_max := 1.0 # 이번 부스터의 전체 길이 (게이지 그림용)
 var trail_t := 0.0
 var lean_f := 0.0 # 앞으로 숙인 각도 (그림용)
 var boost_t := 0.0 # 가속 발판
@@ -59,6 +60,15 @@ var draft_t := 0.0 # 앞 선수 뒤에 붙어 있던 시간 (바람막이)
 var draft_out := 0.0
 var sling_t := 0.0
 var mud := false
+# 접지와 벽
+var gq := 0.0 # 방금 꺾은 각. 버티는 힘만큼씩 도로 비워진다
+var under := 0.0 # 꺾고 싶은데 못 꺾이는 정도 (0..1): 발이 바깥으로 밀린다
+var crash_t := 0.0 # 벽에 박았거나 움찔해서 속도가 안 붙는 동안
+var crash_cd := 0.0
+var crashes := 0
+var crash_n := 0 # 벽에 박는 장면이 나온 수 (온라인 상대까지). 소리가 이것을 본다
+var bump := 0.0 # 부딪혀 비틀거리는 그림
+var bump_sd := 1.0
 # 맞고 때리기
 var stun := 0.0
 var immune := 0.0
@@ -66,7 +76,10 @@ var v_keep := 0.0
 var spin := 0.0
 var launched := false
 var cd := 1.5 # 다음 공격까지
+var cd_max := 2.5
 var wind := 0.0 # 공격 예고 동작
+var wind_t0 := 0.3 # 예고 동작의 전체 길이
+var atk_lock: Array[Racer] = [] # 공격을 누른 순간 범위 안에 있던 상대
 var wind_form := ""
 var sk_t := 0.0 # 공격 동작
 var sk_form := ""
@@ -75,7 +88,7 @@ var aim := 0.0
 var dodge_t := 0.0
 var dodge_cd := 0.0
 var near_cd := 0.0
-var fly := {} # 맞고 날아가는 중 {t, T, side, H, D, v, land}
+var fly := {} # 맞고 날아가는 중 {t, T, side, H, D, s0, land}
 var fly_u := 0.0
 var ride: Racer = null # 카피바라가 올라탄 상대
 var ride_t := 0.0
@@ -148,11 +161,12 @@ func reset() -> void:
 	drifting = false; turn_dir = 0.0; drift_c = 0.0; drift_in = 0.0; drift_bias_now = 0.0; drift_mix = 0.0
 	mark_t = 0.0; turbo_t = 0.0; turbo_amt = 0.0; wall_k = 1.0; wall_t = 0.0; scrape_until = 0.0
 	nitro = 0.0; nitro_t = 0.0; trail_t = 0.0; lean_f = 0.0; boost_t = 0.0; surge = 0.0; burst_t = 0.0; draft_t = 0.0; draft_out = 0.0; sling_t = 0.0; mud = false
+	nitro_max = 1.0; gq = 0.0; under = 0.0; crash_t = 0.0; crash_cd = 0.0; crashes = 0; bump = 0.0; cd_max = Cfg.ATTACK.cd; atk_lock.clear()
 	stun = 0.0; immune = 0.0; v_keep = 0.0; spin = 0.0; launched = false; cd = 1.5; wind = 0.0; wind_form = ""; sk_t = 0.0; sk_form = ""; aim = 0.0
 	dodge_t = 0.0; dodge_cd = 0.0; near_cd = 0.0; fly = {}; fly_u = 0.0; ride = null; ride_t = 0.0; ridden_t = 0.0
 	fall = 0.0; falls = 0; air_t = 0.0; air_ramp = false; pop = 0.0; cleared_log = false; last_obst = -1; next_gate = 0; fork_side = 0.0
 	skill_held = false; finished = false; finish_t = 0.0; lap = 1; rank = id + 1
-	stats = {drifts = 0, turbos = 0, nitros = 0, scrape = 0.0, attacks = 0, landed = 0, hits = 0, crushed = 0, tripped = 0, boosts = 0, jumps = 0, cow_hits = 0, dodges = 0, shortcuts = 0, rides = 0}
+	stats = {drifts = 0, turbos = 0, nitros = 0, scrape = 0.0, attacks = 0, landed = 0, hits = 0, crushed = 0, tripped = 0, boosts = 0, jumps = 0, cow_hits = 0, dodges = 0, shortcuts = 0, rides = 0, bolts = 0}
 	use_head = human
 	pace = 1.0 if human else race.rnd(0.97, 1.0)
 	ai = {} if human else Ai.fresh(self)
@@ -199,7 +213,8 @@ func try_nitro() -> bool:
 	if nitro < 1.0 or stun > 0.0 or fall > 0.0 or finished or race.state == "count":
 		return false
 	nitro = 0.0
-	nitro_t = Cfg.NITRO.time
+	nitro_t += Cfg.NITRO.time
+	nitro_max = nitro_t
 	nitro_start_fx()
 	if me:
 		sfx.fire()
@@ -207,6 +222,60 @@ func try_nitro() -> bool:
 		race.fov_kick = 1.0
 	stats.nitros += 1
 	return true
+
+
+## 관문에 걸린 번개를 지나갔다: 모아 둔 게이지와 상관없이 그 자리에서 부스터가 터진다. 1등과 멀수록 길다
+func take_bolt() -> void:
+	var k := race.catch_gain(self)
+	if k <= 0.0 or stun > 0.0 or fall > 0.0 or not fly.is_empty():
+		return
+	nitro_t = maxf(nitro_t, Cfg.CATCH_UP.time * k)
+	nitro_max = nitro_t
+	crash_t = 0.0
+	stats.bolts += 1
+	bolt_fx(k)
+	if me:
+		sfx.fire()
+		race.shake = maxf(race.shake, 0.3)
+		race.fov_kick = 1.0
+
+
+func bolt_fx(k: float) -> void:
+	var p := world_pos() + Vector3(0, 1.2, 0)
+	fx.burst(p, 10 + roundi(k * 14.0), 0xffe14a, 11, 0.18, 0.45, 1.0, null, "spark")
+	fx.burst(p, 8, 0xffe14a, 8, 0.24, 0.5)
+
+
+## 벽에 쾅: 튕겨 나오고 한동안 느리다. sd = 벽이 있는 쪽
+func crash_wall(sd: float) -> void:
+	var C := Cfg.CRASH
+	v *= C.keep
+	crash_t = C.hold
+	crash_cd = C.cd
+	u_vel = -sd * C.back
+	head = atan(Course.dcx(s)) - sd * 0.12
+	gq = 0.0; drifting = false; drift_c = 0.0; turbo_t = 0.0; nitro_t = 0.0; sling_t = 0.0; boost_t = 0.0
+	crashes += 1
+	bump_sd = sd
+	bump = C.bump
+	crash_fx()
+	if me:
+		race.shake = maxf(race.shake, 0.6)
+		race.freeze(0.06)
+
+
+func crash_fx() -> void:
+	crash_n += 1
+	var p := Course.P(s, u + bump_sd * F.half, Course.ground_h(s, u) + 0.7)
+	var K := Fx.body_scale(F)
+	var m := Course.lap_s(s)
+	var at_log := false # 굽이 바깥의 통나무 벽에 박으면 빨간 조각이 튄다
+	for c in Course.corners:
+		at_log = at_log or (c.sg == -bump_sd and m > c.a - 8.0 and m < c.b + 8.0)
+	fx.burst(p, 16, 0xe0402c if at_log else fx.dust_color, 9, 0.3, 0.6)
+	fx.burst(p, 10, 0xfff0d6, 8, 0.26, 0.6)
+	fx.burst(p, 8, 0xf6f1e6, 6, 0.4 * K, 0.5, 0.4, null, "puff")
+	fx.glow_at(p, 0xffffff, 3.0 * K, 0.12)
 
 
 func nitro_start_fx() -> void:
@@ -253,8 +322,13 @@ func try_jump() -> bool:
 func try_attack() -> bool:
 	if cd > 0.0 or wind > 0.0 or stun > 0.0 or fall > 0.0 or finished or ride != null or race.state == "count":
 		return false
-	wind = Cfg.FEEL.wind
+	wind_t0 = Cfg.FEEL.wind if human else Cfg.ATTACK.ai_wind
+	wind = wind_t0
 	wind_form = form
+	atk_lock.clear()
+	for o in race.racers:
+		if o != self and o.hittable() and race.in_zone(self, o):
+			atk_lock.append(o)
 	wind_fx()
 	return true
 
@@ -263,21 +337,26 @@ func wind_fx() -> void:
 	fx.burst(world_pos() + Vector3(0, F.mk * 0.6, 0), 6, 0xffe14a, 5, 0.2, 0.3)
 
 
-## 모습마다 동작만 다르고 판정은 같다: 몸 앞 reach m, 옆으로 width m
+## 지금 때리면 맞는 상대인가
+func hittable() -> bool:
+	return not (immune > 0.0 or not fly.is_empty() or fall > 0.0 or finished or ride != null)
+
+
+## 모습마다 동작만 다르고 판정은 같다: Race.in_zone() 의 사다리꼴 안
 func do_attack() -> void:
 	if cd > 0.0 or stun > 0.0 or fall > 0.0 or finished:
 		return
 	var A := Cfg.ATTACK
+	var landed := false
 	for o in race.racers:
-		if o == self or o.finished:
-			continue
-		var ds := o.s - s
-		var du := o.u - u
-		if ds > -0.2 and ds < F.len + A.reach + o.F.len * 0.5 and absf(du) < F.half + A.width + o.F.half:
-			race.attack_hit(self, o, A.stun, signf(du if du != 0.0 else race.rnd(-1, 1)) * A.fling, A.up)
+		if o != self and race.in_zone(self, o, A.lock if o in atk_lock else 0.0):
+			var du := o.u - u
+			if race.attack_hit(self, o, A.stun, signf(du if du != 0.0 else race.rnd(-1, 1)) * A.fling, A.up):
+				landed = true
 	sk_t = Cfg.SKILL_T[form]
 	sk_form = form
-	cd = A.cd
+	cd_max = A.cd_hit if landed else A.cd
+	cd = cd_max
 	stats.attacks += 1
 	attack_fx()
 
@@ -331,10 +410,11 @@ func hit(st: float, push: float, up: float, by: Racer, by_form: String = "") -> 
 		out = "ride"
 	elif by != null and size_d <= -int(Cfg.SIZE.shrug): # 훨씬 큰 상대는 날아가지 않고 움찔만 한다
 		stun = Cfg.SIZE.shrug_stun
-		vy = 0.0
-		launched = false
+		vy = 0.0; launched = false; v_keep = 0.0; nitro_t = 0.0; turbo_t = 0.0
+		v *= Cfg.SIZE.shrug_keep
+		crash_t = Cfg.SIZE.shrug_slow
 		out = "shrug"
-	elif by != null: # 선수의 공격에 맞았다: 빙글빙글 돌며 코스 밖 하늘로 날아갔다가 제자리 근처로 떨어진다
+	elif by != null: # 선수의 공격에 맞았다: 빙글빙글 돌며 코스 밖 하늘로 날아갔다가 맞은 자리보다 뒤에 멈춘 채 떨어진다
 		fly = fly_plan(st, push if push != 0.0 else spin, k, size_d)
 		stun = fly.T
 		immune = fly.T + Cfg.IMMUNE
@@ -353,7 +433,7 @@ func fly_plan(st: float, push: float, k: float, size_d: int) -> Dictionary:
 	var Y := Cfg.FLY
 	var T: float = clampf(Y.time + st * Y.per_stun, Y.t_min, Y.t_max) * clampf(1.0 + Cfg.SIZE.fly_k * size_d, Cfg.SIZE.fly_min, Cfg.SIZE.fly_max)
 	var W := Course.half_w(s)
-	return {t = T, T = T, side = signf(push), H = Y.height + Y.height_k * minf(2.0, k), D = Y.out + W * 0.5, v = maxf(absf(v) * Y.keep, top * 0.35), land = clampf(u, -W + 2.0, W - 2.0)}
+	return {t = T, T = T, side = signf(push), H = Y.height + Y.height_k * minf(2.0, k), D = Y.out + W * 0.5, s0 = s, land = clampf(u, -W + 2.0, W - 2.0)}
 
 
 func hit_fx() -> void:
@@ -387,6 +467,7 @@ func step(dt: float, inp: Dictionary) -> void:
 	immune = maxf(0.0, immune - dt); cd = maxf(0.0, cd - dt); burst_t = maxf(0.0, burst_t - dt); surge = maxf(0.0, surge - dt)
 	pop = maxf(0.0, pop - dt); boost_t = maxf(0.0, boost_t - dt); nitro_t = maxf(0.0, nitro_t - dt); sk_t = maxf(0.0, sk_t - dt)
 	dodge_t = maxf(0.0, dodge_t - dt); dodge_cd = maxf(0.0, dodge_cd - dt); near_cd = maxf(0.0, near_cd - dt); ridden_t = maxf(0.0, ridden_t - dt)
+	crash_t = maxf(0.0, crash_t - dt); crash_cd = maxf(0.0, crash_cd - dt); bump = maxf(0.0, bump - dt)
 	if ride != null and _ride_step(dt):
 		return
 	if not fly.is_empty():
@@ -408,7 +489,7 @@ func step(dt: float, inp: Dictionary) -> void:
 			thr = minf(1.0, thr + Cfg.THROTTLE.accel * dt)
 			fwd = thr
 			steer = Ai.control(self, dt)
-			Ai.corner(self, dt)
+			steer = Ai.corner(self, dt, steer)
 	if stun > 0.0:
 		stun = maxf(0.0, stun - dt)
 		steer = 0.0
@@ -439,6 +520,10 @@ func step(dt: float, inp: Dictionary) -> void:
 		if stun > 0.0:
 			target *= Cfg.STUN_SPEED
 		target = minf(target, top * R.cap)
+		if crash_t > 0.0:
+			target = minf(target, top * Cfg.CRASH.cap)
+		if ai.get("slow", false):
+			target *= Cfg.AI_BEND.slow
 		if turbo_t > 0.0:
 			turbo_t -= dt
 			_turbo_fx(dt)
@@ -476,7 +561,7 @@ func step(dt: float, inp: Dictionary) -> void:
 	u += (lat_v + u_vel) * dt
 	var W := Course.half_w(s)
 	var rg := Course.ridge(s)
-	if drift_mix > 0.01:
+	if use_head and drift_mix > 0.01: # 드리프트 중엔 바깥으로 밀린다 (능선에서는 안 밀림)
 		u -= turn_dir * R.drift_slide * drift_mix * (1.0 - rg) * dt
 	if track.in_fork(s): # 갈림길 가운데 울타리는 넘어갈 수 없다
 		if fork_side == 0.0:
@@ -498,11 +583,13 @@ func step(dt: float, inp: Dictionary) -> void:
 			return
 	else:
 		var lim: float = W - F.half - 0.3 + rg * 1.5
-		if absf(u) > lim: # 벽 긁기: 속도가 깎이고 방향이 길 쪽으로 돌아온다
+		if absf(u) > lim: # 세게 닿으면 박고, 스치면 긁는다: 속도가 깎이고 방향이 길 쪽으로 돌아온다
 			var sd := signf(u)
 			u = sd * lim
 			u_vel = 0.0
-			if use_head and v > 4.0 and lat_v * sd > 0.5:
+			if use_head and v > 4.0 and lat_v * cos(atan(Course.dcx(s))) * sd > Cfg.CRASH.vn and crash_cd <= 0.0:
+				crash_wall(sd)
+			elif use_head and v > 4.0 and lat_v * sd > 0.5:
 				wall_t = 0.12
 				head += clampf(atan(Course.dcx(s)) - head, -1.0, 1.0) * minf(1.0, 2.5 * dt)
 				if fx.rand() < dt * 35.0:
@@ -525,6 +612,8 @@ func step(dt: float, inp: Dictionary) -> void:
 	# 변신 관문: 지금 모습만 빼고 무작위
 	if next_gate < track.gates.size() and s >= track.gates[next_gate]:
 		next_gate += 1
+		if running:
+			take_bolt()
 		set_form(race.pick_form(self))
 	# 바퀴 수와 결승
 	if running and not finished:
@@ -570,13 +659,14 @@ func _ride_step(dt: float) -> bool:
 	return true
 
 
-## 맞고 날아가는 중: 조종할 수 없고, 포물선으로 떴다가 돌아온다
+## 맞고 날아가는 중: 조종할 수 없고, 포물선으로 떴다가 맞은 자리보다 뒤에 내려온다
 func _fly_step(dt: float) -> void:
 	fly.t -= dt
-	s += fly.v * dt / sqrt(1.0 + Course.dcx(s) * Course.dcx(s))
+	s = fly_s(fly.s0, fly.t / fly.T)
+	last_obst = -1
 	u += (fly.land - u) * minf(1.0, 3.0 * dt)
 	fly_pose()
-	v = fly.v
+	v = 0.0
 	stun = maxf(fly.t, 0.01)
 	head = atan(Course.dcx(s))
 	nitro_t = 0.0
@@ -585,10 +675,14 @@ func _fly_step(dt: float) -> void:
 		fly = {}
 		fly_u = 0.0
 		y = 0.0; vy = 0.0; u_vel = 0.0; stun = 0.0; v_keep = 0.0
-		v = minf(v, top * Cfg.FLY.land_v)
 		immune = Cfg.IMMUNE
 		pop = Cfg.POP_T
 		land_fx()
+
+
+## 날아가는 동안의 길 위 자리. left = 남은 시간의 비율 (1 = 막 맞음, 0 = 내려옴)
+static func fly_s(s0: float, left: float) -> float:
+	return maxf(-20.0, s0 - Cfg.FLY.back * smoothstep(0.0, 1.0, 1.0 - left))
 
 
 ## 날아가는 동안의 높이와 옆으로 벗어난 거리 (fly.t 로 정해진다)
@@ -670,7 +764,7 @@ func _human(dt: float, inp: Dictionary) -> float:
 		race.start_used = true
 		turbo(R.start)
 		thr = maxf(thr, 0.6)
-	head += turn_now * F.turn * (1.0 - drift_mix) * clampf(absf(v) / 5.0, 0.15, 1.0) * (-1.0 if v < -0.5 else 1.0) * dt
+	_grip(turn_now * F.turn * (1.0 - drift_mix) * clampf(absf(v) / 5.0, 0.15, 1.0) * (-1.0 if v < -0.5 else 1.0) * dt, dt)
 	# 드리프트 중: 길을 따라 돌면서, 안쪽 키를 누르면 더 파고들고 바깥 키를 누르면 벌어진다
 	if drift_mix > 0.01:
 		var want: float = R.bias_in if drift_in > 0.0 else (R.bias_out if drift_in < 0.0 else R.drift_bias)
@@ -698,13 +792,32 @@ func _human(dt: float, inp: Dictionary) -> float:
 	return fwd
 
 
+## 꺾으려는 각 dh 가운데 바닥이 버텨 주는 만큼만 돈다. 짧게 피하는 것(burst 까지)은 그대로 돈다
+func _grip(dh: float, dt: float) -> void:
+	var cap: float = Cfg.GRIP.g * (0.85 + 0.3 * clampf((F.turn - 0.85) / 1.05, 0.0, 1.0)) / maxf(absf(v), 4.0) * dt
+	var want := absf(dh)
+	var sg := signf(dh)
+	if want > cap:
+		dh = sg * maxf(cap, minf(want, Cfg.GRIP.burst - gq * sg))
+	gq += dh
+	gq -= signf(gq) * minf(absf(gq), cap)
+	head += dh
+	under = lerpf(under, 0.0 if drifting or want < 1e-6 else clampf(1.0 - absf(dh) / want, 0.0, 1.0), 1.0 - exp(-9.0 * dt))
+
+
+## 컴퓨터 선수가 드리프트로 굽이를 도는 동안 바깥 발밑의 먼지
+func ai_drift_fx(dt: float) -> void:
+	if y <= 0.05 and race.near(self, 70.0) and fx.rand() < dt * 30.0:
+		fx.burst(fx.behind(self, F.len * 0.8, -turn_dir * F.half, Course.ground_h(s, u) + 0.12), 1, fx.dust_color, 2, 0.24 * Fx.body_scale(F), 0.5, 0.2, null, "puff")
+
+
 func drift_start_fx() -> void:
 	if me:
 		sfx.hop()
 	fx.burst(fx.behind(self, F.len * 0.7, -turn_dir * F.half, Course.ground_h(s, u) + 0.25), 4, 0xf6f1e6, 3, 0.3 * Fx.body_scale(F), 0.45, 0.3, null, "puff")
 
 
-## 바람막이: 앞 선수 바로 뒤 4~18 m 에 1초 붙어 있으면 빨라지고, 빠져나오면 한 번 더 튀어 나간다
+## 바람막이: 앞 선수 바로 뒤 3~20 m 에 0.7초 붙어 있으면 빨라지고, 빠져나오면 한 번 더 튀어 나간다
 func _draft_step(dt: float) -> void:
 	var R := Cfg.RACE
 	var in_zone := false
@@ -718,8 +831,9 @@ func _draft_step(dt: float) -> void:
 	if in_zone and v > top * 0.6:
 		draft_t += dt
 		draft_out = 0.0
-		if me and draft_t >= R.draft_need and fx.rand() < dt * 40.0:
-			fx.burst(Course.P(s + fx.rand(6, 14), u + fx.rand(-1.6, 1.6), Course.ground_h(s, u) + fx.rand(0.4, 2.2)), 1, 0xffffff, 0.5, 0.12, 0.3, 0.0)
+		for i in (2 if me else 0): # 양옆으로 바람 줄기가 흐른다. 다 붙으면 하늘색으로 바뀌고 빨라진다
+			if fx.rand() < dt * (70.0 if draft_t >= R.draft_need else 30.0):
+				_streak(fx.behind(self, -fx.rand(3, 15), (-1.0 if fx.rand() < 0.5 else 1.0) * fx.rand(1.0, 2.4), Course.ground_h(s, u) + fx.rand(0.3, 2.4)), 0xbfeaff if draft_t >= R.draft_need else 0xffffff, 0.07, fx.rand(2, 4), 0.26)
 	else:
 		draft_out += dt
 		if draft_out > 0.15:
@@ -876,7 +990,7 @@ func _foot_dust(dt: float) -> void:
 	if race.state == "count" or finished or absf(v) <= 6.0 or y > 0.0 or fx.rand() >= dt * (22.0 if F.crush else 7.0):
 		return
 	var off: float = (-1.0 if fx.rand() < 0.5 else 1.0) * (F.half - 0.3) if F.crush else fx.rand(-0.3, 0.3)
-	fx.burst(Course.P(s - F.len, u + off, Course.ground_h(s, u) + 0.1), 1, fx.dust_color, 2.2, (0.3 if F.crush else 0.13) * Fx.body_scale(F), 0.45, 0.5)
+	fx.burst(Course.P(s - F.len, u + off, Course.ground_h(s, u) + 0.1), 1, fx.dust_color, 2.2, (0.3 if F.crush else 0.13) * Fx.body_scale(F) * (0.55 if me else 1.0), 0.24 if me else 0.45, 0.5) # 내 먼지는 화면을 덮지 않게 작고 짧게
 
 
 func _turbo_fx(dt: float) -> void:
@@ -993,11 +1107,16 @@ func _nitro_fx(dt: float) -> void:
 	for i in (2 if me else 0): # 옆을 스쳐 지나가는 바람 줄기
 		if fx.rand() < dt * 60.0:
 			var p := fx.behind(self, -fx.rand(10, 26), (-1.0 if fx.rand() < 0.5 else 1.0) * fx.rand(1.6, 5), gy + fx.rand(0.4, 3.2))
-			fx.burst(p, 1, 0xdff4ff, 0, 0.09, 0.3, 0, null, "spark")
-			var q = fx.last("spark")
-			if q:
-				q.o = Vector3(-sin(head), 0, cos(head))
-				q.len = fx.rand(2.5, 5)
-				q.life = 0.3
-				q.max = 0.3
-				q.p = p
+			_streak(p, 0xdff4ff, 0.09, fx.rand(2.5, 5), 0.3)
+
+
+## 옆을 스쳐 지나가는 바람 줄기 하나
+func _streak(p: Vector3, col: int, width: float, length: float, life: float) -> void:
+	fx.burst(p, 1, col, 0, width, life, 0, null, "spark")
+	var q = fx.last("spark")
+	if q:
+		q.o = Vector3(-sin(head), 0, cos(head))
+		q.len = length
+		q.life = life
+		q.max = life
+		q.p = p

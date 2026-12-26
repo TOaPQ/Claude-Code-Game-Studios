@@ -370,7 +370,10 @@ func _build_scenery() -> void:
 	var s := 4.0
 	while s < Course.LAP:
 		if not (Course.ridge(s) > 0.15 or Course.canyon(s) > 0.2):
+			var bend := Course.corner_at(s, 8.0)
 			for sd in [-1.0, 1.0]:
+				if not bend.is_empty() and bend.R < 40.0 and sd == -bend.sg:
+					continue # 굽이 바깥쪽에는 통나무 벽이 선다
 				var u: float = sd * (Course.half_w(s) + 0.7)
 				var p := Course.P(s, u, Course.ground_h(s, u) - 0.1)
 				posts.append(Transform3D(Basis(Vector3.UP, Course.theta(p)) * Basis.from_euler(Vector3(0, -atan(Course.dcx(s)) + Course.hash2(i, 3) * 0.3, (Course.hash2(i, 7) - 0.5) * 0.16), EULER_ORDER_XYZ), Course.warp(p)))
@@ -401,8 +404,38 @@ func _build_scenery() -> void:
 const CURVE_SIGNS := true
 
 
-## 가장 급한 굽이 바깥쪽에 빨간 화살표 판 (능선과 협곡에는 세우지 않는다)
+## 큰 굽이 바깥쪽의 통나무 벽 (빨강과 크림색을 번갈아 칠했다): 여기에 박는다는 것이 멀리서도 보인다
+func _build_corner_walls() -> void:
+	const STEP := 2.3
+	var logs: Array = [[] as Array[Transform3D], [] as Array[Transform3D]] # 빨강, 크림
+	var posts: Array[Transform3D] = []
+	for c in Course.corners:
+		if c.R > 40.0:
+			continue
+		var i := 0
+		var s: float = c.a - 5.0
+		while s < c.b + 9.0:
+			var sd: float = -c.sg
+			var u := sd * (Course.half_w(s) + 0.28)
+			var k := sqrt(1.0 + pow(Course.dcx(s), 2.0))
+			var m := s + STEP / 2.0 / k
+			if Course.canyon(m) <= 0.6:
+				var y := Course.ground_h(m, u * 0.97)
+				var yaw := atan2(-(Course.cx(m + 0.5) + Course.half_w(m + 0.5) * sd - Course.cx(m - 0.5) - Course.half_w(m - 0.5) * sd), 1.0)
+				for j in 2:
+					logs[(i + j) % 2].append(Course.warp_xform(Course.P(m, u, y + 0.34 + j * 0.54), yaw, 0.0, 0.0, Vector3(0.9, 0.9, 1.0) if j else Vector3.ONE))
+				posts.append(Course.warp_xform(Course.P(m, u + sd * 0.34, y), -atan(Course.dcx(m))))
+			s += STEP / k
+			i += 1
+	var log_mesh := Geo.mesh(Geo.xf(Geo.cylinder(0.3, 0.3, STEP * 1.03, 8), _T(0, 0, 0, Vector3(PI / 2.0, 0, 0))))
+	for j in 2:
+		_multi(log_mesh, lit({tint = Geo.lin(0xfff0d6 if j else 0xe0402c), use_vcol = false}), logs[j], true)
+	_multi(Geo.mesh(Geo.xf(Geo.cylinder(0.13, 0.15, 1.5, 6), _T(0, 0.6, 0))), lit({tint = Geo.lin(COL.trunk), use_vcol = false}), posts, true)
+
+
+## 드리프트해야 도는 굽이(80도 이상)의 바깥쪽, 벽 뒤에 빨간 화살표 판을 다섯 장씩
 func _build_signs() -> void:
+	_build_corner_walls()
 	if not CURVE_SIGNS:
 		return
 	var texs := [_chevron(1), _chevron(-1)]
@@ -416,35 +449,27 @@ func _build_signs() -> void:
 	var post := Geo.mesh(Geo.box(0.14, 1.6, 0.14))
 	var pm := lit({tint = Geo.lin(0x3a2f2a), use_vcol = false})
 	var mats := [lit({use_tex = true, tex = texs[0], use_vcol = false, rough = 1.0}), lit({use_tex = true, tex = texs[1], use_vcol = false, rough = 1.0})]
-	var s := 40.0
-	while s < Course.LAP - 20.0:
-		var k := Course.kappa(s)
-		var a := absf(k)
-		var skip := a < 0.0105 or a < absf(Course.kappa(s - 2.0)) or a <= absf(Course.kappa(s + 2.0)) or Course.ridge(s) > 0.3
-		for c in Course.canyons:
-			if s > c[0] - 20.0 and s < c[1] + 20.0:
-				skip = true
-		if not skip:
-			var sg := signf(k)
-			for dso in [-9.0, 3.0, 15.0]:
-				var ss: float = s + dso
-				var u := -sg * (Course.half_w(ss) + 1.6)
-				var p := Course.P(ss, u, Course.ground_h(ss, u))
-				var g := Node3D.new()
-				g.transform = Transform3D(Basis(Vector3.UP, Course.theta(p) - atan(Course.dcx(ss)) + sg * 0.35), Course.warp(p))
-				var b := MeshInstance3D.new()
-				b.mesh = board
-				b.material_override = mats[0 if sg > 0.0 else 1]
-				b.position.y = 2.1
-				g.add_child(b)
-				for x in [-1.3, 1.3]:
-					var pp := MeshInstance3D.new()
-					pp.mesh = post
-					pp.material_override = pm
-					pp.position = Vector3(x, 0.8, -0.05)
-					g.add_child(pp)
-				add_child(g)
-		s += 2.0
+	for c in Course.corners:
+		if c.deg < 80.0:
+			continue
+		for k in 5:
+			var ss := lerpf(c.a + 2.0, c.b + 1.0, k / 4.0)
+			var u: float = -c.sg * (Course.half_w(ss) + 1.9)
+			var facing := lerpf(c.a, c.b, (k + 0.5) / 5.0 - 0.25) # 조금 앞에서 달려오는 사람을 본다
+			var g := Node3D.new()
+			g.transform = Course.warp_xform(Course.P(ss, u, Course.ground_h(ss, u)), -atan(Course.dcx(facing)) + c.sg * 0.2)
+			var b := MeshInstance3D.new()
+			b.mesh = board
+			b.material_override = mats[0 if c.sg > 0.0 else 1]
+			b.position.y = 2.35
+			g.add_child(b)
+			for x in [-1.3, 1.3]:
+				var pp := MeshInstance3D.new()
+				pp.mesh = post
+				pp.material_override = pm
+				pp.position = Vector3(x, 0.95, -0.05)
+				g.add_child(pp)
+			add_child(g)
 
 
 func _chevron(dir: int) -> ImageTexture:

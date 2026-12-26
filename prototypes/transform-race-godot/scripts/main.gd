@@ -15,6 +15,7 @@ const END_WAIT := 1.8 # 들어온 뒤 결과가 뜰 때까지
 var world: World
 var track: Track
 var fx: Fx
+var marks: Marks
 var sfx: Sfx
 var hud: Hud
 var menu: Menu
@@ -64,6 +65,9 @@ func _ready() -> void:
 	fx = Fx.new()
 	fx.name = "Fx"
 	add_child(fx)
+	marks = Marks.new()
+	marks.name = "Marks"
+	add_child(marks)
 
 	cam = Camera3D.new()
 	cam.near = 0.3
@@ -309,7 +313,8 @@ func _process(delta: float) -> void:
 	menu.tick(delta)
 	var dt := minf(0.05, delta)
 	var racing := screen != "menu" and menu.page != "lobby"
-	sfx.muted = muted or not racing
+	sfx.muted = muted
+	sfx.away = not racing
 	fx.view_s = pl.s
 	var inp := {}
 	if ses and ses.net and race.net == ses.net:
@@ -393,13 +398,15 @@ func _render(dt: float, inp: Dictionary) -> void:
 		_cam_pos = want
 		_cam_init = true
 	else:
-		_cam_pos = _cam_pos.lerp(want, 1.0 - exp(-7.0 * dt))
+		_cam_pos = _cam_pos.lerp(want, 1.0 - exp(-C.follow * dt))
 	var la: float = C.look + _cam_back * 4.0
 	var look := Vector3(px + sa * la, gy + 1.1 + yv, -pl.s - ca * la)
 	if _fly_w > 0.01:
 		look = look.lerp(pl.world_pos(), _fly_w * Cfg.FLY.cam_look)
 	_cam_look = look if snap else _cam_look.lerp(look, 1.0 - exp(-9.0 * dt))
 	var cp := _cam_pos
+	race.thump *= exp(-11.0 * dt)
+	cp.y -= race.thump * C.thump * clampf(absf(pl.v) / 14.0, 0.0, 1.0)
 	if race.shake > 0.0:
 		race.shake = maxf(0.0, race.shake - dt * 1.6)
 		if screen != "menu":
@@ -419,6 +426,7 @@ func _render(dt: float, inp: Dictionary) -> void:
 	cam.fov = lerpf(cam.fov, fov, 1.0 - exp(-(9.0 if pl.nitro_t > 0.0 else 5.0) * dt))
 	world.aim_sun(Course.theta(pl.world_pos()))
 	track.update_view(dt, pl.s, race.t, fx)
+	marks.update(dt, race, pl, cam.global_transform.basis, screen == "race")
 	fx.update(dt, cam.global_transform.basis)
 	var lines := 0.0
 	if pl.nitro_t > 0.0:

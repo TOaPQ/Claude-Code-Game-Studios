@@ -20,6 +20,7 @@ var up_down_at := -1.0
 var start_used := false
 var assist := false
 var shake := 0.0
+var thump := 0.0 # 큰 동물의 발이 닿을 때 카메라가 내려앉는 정도
 var fov_kick := 0.0
 var hit_stop := 0.0
 var on_flash := Callable()
@@ -62,7 +63,7 @@ func setup(roster: Array, seed_value: int, plain: bool = false) -> void:
 	for r in racers:
 		r.reset()
 	state = "count"; t = 0.0; count = 3.0; go_at = -1.0; up_down_at = -1.0; start_used = false
-	shake = 0.0; fov_kick = 0.0; hit_stop = 0.0
+	shake = 0.0; thump = 0.0; fov_kick = 0.0; hit_stop = 0.0
 
 
 func rnd(a: float = 1.0, b: float = INF) -> float:
@@ -177,12 +178,54 @@ func pick_form(r: Racer) -> String:
 
 # ───────── 때리고 부딪히기 ─────────
 
-## by 의 공격이 by 의 화면에서 o 에게 닿았다. o 를 계산하는 쪽이 맞았는지 피했는지 정한다
-func attack_hit(by: Racer, o: Racer, st: float, push: float, up: float) -> void:
-	if o.local:
-		hit_result(by, o, o.hit(st, push, up, by))
-	else:
-		net.send_hit(by, o, st, push, up)
+## r 의 공격 범위 안에 o 가 있는가. 바닥에 그리는 모양과 같은 사다리꼴이고, 머리 방향을 따라 돈다. pad m 만큼 넉넉하게 본다
+func in_zone(r: Racer, o: Racer, pad: float = 0.0) -> bool:
+	return zone_gap(r.F, r.s, r.u, r.head if r.use_head else atan(Course.dcx(r.s)), o.F, o.s, o.u, pad) == Vector2.ZERO and absf(o.y - r.y) < 2.6
+
+
+## 범위에서 벗어난 거리 (앞뒤, 옆). 안에 있으면 둘 다 0
+static func zone_gap(F: Dictionary, s: float, u: float, head: float, Fo: Dictionary, os: float, ou: float, pad: float = 0.0) -> Vector2:
+	var A := Cfg.ATTACK
+	var ds := os - s
+	var dx := Course.cx(os) + ou - Course.cx(s) - u
+	var along := ds * cos(head) + dx * sin(head)
+	var side := absf(dx * cos(head) - ds * sin(head))
+	var L: float = F.len + A.reach
+	return Vector2(maxf(0.0, maxf(-0.2 - pad * 0.3 - along, along - (L + Fo.len * 0.7 + pad))),
+		maxf(0.0, side - (F.half + lerpf(A.w0, A.w1, clampf(along / L, 0.0, 1.0)) + Fo.half + pad * 0.4)))
+
+
+## 지금 때리면 맞을 상대 가운데 가장 가까운 선수. pad 는 in_zone 과 같다
+func zone_target(r: Racer, pad: float = 0.0) -> Racer:
+	var best: Racer = null
+	var bd := INF
+	for o in racers:
+		if o != r and o.hittable() and in_zone(r, o, pad):
+			var d := Vector2(o.s - r.s, o.u - r.u).length()
+			if d < bd:
+				bd = d
+				best = o
+	return best
+
+
+## 1등과의 거리로 정하는 번개 크기 (0 = 번개 없음, 1 = 부스터 하나, 최대 CATCH_UP.over)
+func catch_gain(r: Racer) -> float:
+	var C := Cfg.CATCH_UP
+	var d := -r.s
+	for o in racers:
+		d = maxf(d, o.s - r.s)
+	if d < C.from:
+		return 0.0
+	return lerpf(0.25, 1.0, (d - C.from) / (C.full - C.from)) if d <= C.full else lerpf(1.0, C.over, clampf((d - C.full) / (C.far - C.full), 0.0, 1.0))
+
+
+## by 의 공격이 by 의 화면에서 o 에게 닿았다. o 를 계산하는 쪽이 맞았는지 피했는지 정한다. 맞은 것으로 보이면 true
+func attack_hit(by: Racer, o: Racer, st: float, push: float, up: float) -> bool:
+	if not o.local:
+		return net.send_hit(by, o, st, push, up)
+	var res := o.hit(st, push, up, by)
+	hit_result(by, o, res)
+	return res != "" and res != "dodge"
 
 
 ## 공격의 결과가 정해졌다

@@ -234,9 +234,11 @@ func _word(to: Control, label: String, at: Vector2, act: Callable, px: float = 4
 	var b := Word.new(label, px, fill, side, stroke)
 	b.position = at - Vector2(b.size.x * 0.5 * side, 0)
 	b.pressed.connect(func() -> void:
-		game.sfx.muted = game.muted
-		game.sfx.click()
+		game.sfx.press(b.label)
 		act.call())
+	b.mouse_entered.connect(func() -> void:
+		if not b.disabled:
+			game.sfx.hover())
 	to.add_child(b)
 	return b
 

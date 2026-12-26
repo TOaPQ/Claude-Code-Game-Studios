@@ -12,14 +12,27 @@ const LAP := 1000.0
 const LAPS := 3
 const LENGTH := LAP * LAPS
 const RING_R := LAP / TAU
-const HALF_W := 9.0
-const RIDGE_HALF_W := 6.5
+const HALF_W := 7.0 # 2026-12-27 에 9 에서 좁혔다: 길가가 가까워야 빠르게 느껴지고, 넓으면 드리프트 없이도 굽이를 크게 돌 수 있다
+const RIDGE_HALF_W := 5.6
 const CXN := 4 # 0.25 m 간격 표
 
 # 맵 값 (숲길). 눈썰매장은 다음 단계에서 MAP 으로 갈아 끼운다.
-var bumps: Array = [[20, 90, 26], [110, 90, -26], [215, 80, 22], [295, 90, -24], [430, 140, 14], [610, 90, -24], [700, 90, 24], [805, 180, -42]]
-var ridges: Array = [[430.0, 570.0]]
-var canyons: Array = [[225.0, 375.0]]
+# 길 (2026-12-27 "길이 드리프트를 쓰기 좋은 길들이 아니야"): 자잘한 혹 대신, 곧은 길 사이에 반지름 22 m 의 큰 굽이를 놓았다.
+#   to m = 그 자리까지 지금 방향으로 곧게, c [각도, 반지름] = 그 방향이 될 때까지 둥글게 돈다,
+#   x [옆 자리, 각도, 반지름] = 다음 굽이가 끝날 때 옆 자리가 x 가 되도록 곧게 간 다음 돈다 (각도는 앞이 0, 오른쪽이 +)
+const PATH_W := 36.0
+const PATH_X0 := -18.0
+var path: Array = [
+	["to", 62], ["c", 50, 22], ["x", PATH_W - _arc_x(22, 50), -50, 22], ["x", _arc_x(22, 50), 50, 22], ["x", PATH_W, 0, 22], # 첫 굽이 무리: 큰 굽이 둘
+	["to", 290], ["c", -22, 55], ["c", 22, 55], ["c", 0, 55], # 협곡: 완만하게 흔들리는 길
+	["to", 404], ["c", -54, 22], ["x", _arc_x(28, 54), 54, 28], ["x", PATH_W, 0, 22], # 가장 길게 도는 머리핀
+	["to", 560], ["c", -16, 70], ["c", 16, 70], ["c", 0, 70], # 능선: 떨어질 수 있으니 완만하게
+	["to", 795], ["c", -50, 22], ["x", _arc_x(22, 50), 50, 22], ["x", PATH_W - _arc_x(22, 50), -50, 22], ["x", 0, 0, 22], ["to", 1000], # 마지막 굽이 무리: 큰 굽이 둘을 지나 결승 직선
+]
+var ridges: Array = [[555.0, 645.0]]
+var canyons: Array = [[270.0, 392.0]]
+## 굽이마다 {a, b = 시작과 끝 m, sg = 도는 쪽(+ 오른쪽), R = 반지름, deg = 도는 각}
+var corners: Array[Dictionary] = []
 
 var _cxt := PackedFloat32Array()
 
@@ -28,21 +41,76 @@ func _ready() -> void:
 	_build_table()
 
 
+## 반지름 R 로 a 도를 돌 때 옆으로 옮겨 가는 거리
+static func _arc_x(R: float, a: float) -> float:
+	return R * (1.0 - cos(deg_to_rad(a)))
+
+
+## 굽이 목록에서 길 가운데의 옆 자리를 0.25 m 간격으로 적어 둔다
 func _build_table() -> void:
-	var n := int(LAP) * CXN + 1
-	_cxt.resize(n)
+	var n := int(LAP) * CXN
+	var slope := PackedFloat32Array() # 옆으로 기우는 정도 (tan)
+	slope.resize(n)
+	var at := [0.0, 0.0, 0.0] # 지금까지 온 자리 m, 옆 자리, 방향(도)
+	var put := func(a: float, b: float, f: Callable) -> void:
+		var i := maxi(0, ceili(a * CXN))
+		while i < minf(n, b * CXN):
+			slope[i] = f.call(float(i) / CXN)
+			i += 1
+	var line := func(ds: float) -> void:
+		var k := tan(deg_to_rad(at[2]))
+		put.call(at[0], at[0] + ds, func(_m: float) -> float: return k)
+		at[0] += ds
+		at[1] += ds * k
+	var arc := func(to: float, R: float) -> void:
+		var a := deg_to_rad(at[2])
+		var b := deg_to_rad(to)
+		var sg := signf(to - at[2])
+		var ds := absf(R * (sin(b) - sin(a)))
+		var s0: float = at[0]
+		put.call(s0, s0 + ds, func(m: float) -> float: return tan(asin(clampf(sin(a) + (m - s0) * sg / R, -0.99, 0.99))))
+		corners.append({a = s0, b = s0 + ds, sg = sg, R = R, deg = absf(to - at[2])})
+		at[0] += ds
+		at[1] += sg * R * (cos(a) - cos(b))
+		at[2] = to
+	for q in path:
+		match q[0]:
+			"to": line.call(q[1] - at[0])
+			"c": arc.call(q[1], q[2])
+			"x":
+				var dx: float = signf(q[2] - at[2]) * q[3] * (cos(deg_to_rad(at[2])) - cos(deg_to_rad(q[2])))
+				line.call((q[1] - dx - at[1]) / tan(deg_to_rad(at[2])))
+				arc.call(q[2], q[3])
+	# 굽이가 시작하고 끝나는 자리를 앞뒤 2 m 로 부드럽게 잇는다
+	var smooth := PackedFloat32Array()
+	smooth.resize(n)
 	for i in n:
-		_cxt[i] = _cx_raw(float(i) / CXN)
+		var v := 0.0
+		for j in range(-8, 9):
+			v += slope[posmod(i + j, n)]
+		smooth[i] = v / 17.0
+	_cxt.resize(n + 1)
+	_cxt[0] = 0.0
+	for i in n:
+		_cxt[i + 1] = _cxt[i] + smooth[i] / CXN
+	var gap := _cxt[n]
+	for i in n + 1:
+		_cxt[i] += PATH_X0 - gap * i / n
 
 
-func _cx_raw(m: float) -> float:
-	var v := 0.0
-	for b in bumps:
-		var a: float = b[0]
-		var l: float = b[1]
-		if m > a and m < a + l:
-			v += float(b[2]) * (1.0 - cos(TAU * (m - a) / l)) / 2.0
-	return v
+## s 가 들어 있는 굽이 (앞뒤 pad m 까지). 없으면 빈 것
+func corner_at(s: float, pad: float = 0.0) -> Dictionary:
+	var m := lap_s(s)
+	for c in corners:
+		if m > c.a - pad and m < c.b + pad:
+			return c
+	return {}
+
+
+## 큰 굽이와 그 앞뒤 pad m 인가: 여기에는 장애물도 발판도 놓지 않는다
+func bendy(s: float, pad: float = 0.0) -> bool:
+	var c := corner_at(s, pad)
+	return not c.is_empty() and c.R < 40.0
 
 
 static func sm(t: float) -> float:
@@ -109,7 +177,7 @@ func canyon(s: float) -> float:
 ## 비스듬한 구간은 좌우 폭을 늘려 실제 길 너비를 지킨다
 func half_w(s: float) -> float:
 	var d := dcx(s)
-	return lerpf(HALF_W, RIDGE_HALF_W, ridge(s)) * minf(1.4, sqrt(1.0 + d * d))
+	return lerpf(HALF_W, RIDGE_HALF_W, ridge(s)) * minf(1.8, sqrt(1.0 + d * d))
 
 
 func ground_h(s: float, u: float) -> float:

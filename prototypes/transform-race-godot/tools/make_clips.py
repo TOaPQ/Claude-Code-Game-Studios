@@ -1,5 +1,5 @@
 # PROTOTYPE - NOT FOR PRODUCTION
-"""일레븐랩스 원본에서 소리 8개를 다듬는다: 이어지는 소리 두 개와, 전자음으로 남아 있던 짧은 소리 여섯 개.
+"""일레븐랩스 원본에서 소리 7개를 다듬는다: 이어지는 소리 두 개와, 전자음으로 남아 있던 짧은 소리 다섯 개.
 
     python3 tools/make_clips.py <원본 mp3 폴더> <나올 폴더>
 
@@ -29,7 +29,6 @@ LOOPS = {  # 이름: (원본, 시작 초, 길이 초)
 SHOTS = {  # 이름: (원본, 가장 긴 길이 초)
     "count_tick": ("count_1.mp3", 0.45),
     "count_go": ("go_1.mp3", 0.45),
-    "ui_click": ("ui_1.mp3", 0.25),
     "wall_scrape": ("scrape_1.mp3", 0.4),
     "sling_whoosh": ("sling_1.mp3", 0.35),
     "fall_slip": ("fall_2.mp3", 0.5),

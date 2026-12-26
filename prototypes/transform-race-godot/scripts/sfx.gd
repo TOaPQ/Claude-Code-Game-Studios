@@ -4,6 +4,7 @@
 #   대부분의 소리는 watch() 가 매 프레임 선수들의 상태가 바뀐 것을 보고 낸다 (변신, 공격, 날아감, 착지, 발소리).
 #   울음소리는 사용자가 빼라고 했다 (2026-12-26). 다시 넣지 말 것.
 #   그래서 컴퓨터 선수도, 온라인으로 받은 다른 사람의 선수도 같은 소리가 난다.
+#   음악: 메뉴, 경주, 결과(앞쪽 절반이면서 3등 안이면 이긴 음악, 아니면 진 음악). 단추 소리는 글자를 보고 네 가지로 나눈다.
 #   남의 소리는 거리만큼 작고 옆으로 치우쳐 들린다. 음악, 드리프트, 부스터 바람, 바퀴 종은 나만 듣는다.
 class_name Sfx
 extends Node
@@ -13,7 +14,16 @@ signal played(id: String, vol: float, pan: float, rate: float, mine: bool)
 
 const DIR := "res://assets/sound/"
 const MUSIC := 0.34 # 음악은 효과음 아래에 깔린다
-const VOL := {whoosh = 0.6, hit = 0.9, fly = 0.55, thud = 0.8, poof = 0.75, sit = 0.8, step_me = 0.3, step_other = 0.18, loop = 0.42, tier = 0.7, turbo = 0.75, ignite = 0.85, pad = 0.7, jump = 0.5, smash = 0.8, bell = 0.75, moo = 0.8, result = 0.6, count = 0.35, go = 0.45, scrape = 0.3, hop = 0.25, sling = 0.5, fall = 0.55, click = 0.35}
+const VOL := {whoosh = 0.6, hit = 0.9, fly = 0.55, thud = 0.8, poof = 0.75, sit = 0.8, step_me = 0.3, step_other = 0.18, loop = 0.42, tier = 0.7, turbo = 0.75, ignite = 0.85, pad = 0.7, jump = 0.5, smash = 0.8, bell = 0.75, moo = 0.8, result = 0.6, count = 0.35, go = 0.45, scrape = 0.3, hop = 0.25, sling = 0.5, fall = 0.55}
+const MENU_MUSIC := 0.8 # 메뉴 음악은 경주 음악보다 조금 작게
+const WIN_RANK := 3
+## 단추 소리 [크기, 글자에 이 말이 있으면]. 없으면 click
+const UI := {
+	back = [0.3, ["돌아가기", "나가기", "취소"]],
+	confirm = [0.4, ["혼자 달리기", "방 만들기", "출발", "다시", "참가", "들어가기", "한 판 더"]],
+	click = [0.35, []],
+	hover = [0.12, []],
+}
 const MASTER_DB := -2.5 # 전체 크기 (브라우저판과 같은 0.75배). 8명 경주를 녹음해 재면 다 겹쳐도 가장 큰 곳이 0 dB 를 넘지 않고, 평균은 -19 LUFS 쯤이다
 const LIMIT_DB := -1.0 # 그래도 이보다 커지면 눌러 준다
 const NEAR := 6.0 # 남의 소리: 여기까지는 그대로
@@ -39,14 +49,14 @@ const LISTEN_STEPS := 2.5 # "소리 듣기" 에서 달리는 소리를 들려주
 const STEP_NEAR := 3 # 발소리를 내는 남의 선수 수
 ## 시작 화면의 "소리 듣기" 에 나오는 순서와 이름
 const LIST := [
-	["bgm_race", "배경 음악"], ["bgm_result", "결과 음악"],
+	["bgm_menu", "메뉴 음악"], ["bgm_race", "경주 음악"], ["bgm_win", "이긴 음악"], ["bgm_lose", "진 음악"],
 	["run_goose_1", "거위 달리기"], ["run_capybara_1", "카피바라 달리기"], ["run_human_1", "사람 달리기"], ["run_kangaroo_1", "캥거루 달리기"], ["run_giraffe_1", "기린 달리기"], ["run_rhino_1", "코뿔소 달리기"], ["run_elephant_1", "코끼리 달리기"], ["run_trex_1", "티라노 달리기"],
 	["atk_whoosh", "휘두르기"], ["hit_impact_a", "맞음 1"], ["hit_impact_b", "맞음 2"], ["fly_away", "날아감"], ["land_thud", "착지"], ["capy_sit", "올라타기"],
 	["drift_loop", "드리프트"], ["drift_tier", "드리프트 단계"], ["turbo_burst", "미니 터보"], ["boost_ignite", "부스터"], ["boost_wind_loop", "부스터 바람"], ["boost_pad", "가속 발판"],
 	["jump", "점프"], ["log_smash", "통나무"], ["rock_smash", "바위"], ["transform_poof", "변신"], ["lap_bell", "바퀴 종"], ["cow_moo", "소"],
-	["count_tick", "출발 셈"], ["count_go", "출발"], ["wall_scrape", "벽 긁힘"], ["sling_whoosh", "스쳐 지나감"], ["fall_slip", "떨어짐"], ["ui_click", "단추"],
+	["count_tick", "출발 셈"], ["count_go", "출발"], ["wall_scrape", "벽 긁힘"], ["sling_whoosh", "스쳐 지나감"], ["fall_slip", "떨어짐"], ["ui_click", "단추"], ["ui_hover", "단추에 올림"], ["ui_confirm", "시작 단추"], ["ui_back", "돌아가기 단추"],
 ]
-const LOOPED := ["bgm_race", "drift_loop", "boost_wind_loop"]
+const LOOPED := ["bgm_menu", "bgm_race", "drift_loop", "boost_wind_loop"]
 
 
 ## 동시에 울리는 자리 하나. 좌우를 따로 치우치게 하려고 자리마다 버스가 하나씩 있다
@@ -63,6 +73,7 @@ class Seen:
 	var form := ""
 	var atk_n := 0
 	var fly := false
+	var crash := 0
 	var ride := false
 	var gait := 0.0
 	var step_t := -9.0
@@ -72,9 +83,11 @@ class Seen:
 var muted := false:
 	set(v):
 		muted = v
-		if _on:
-			for b in ["Music", "Sfx"]:
-				AudioServer.set_bus_mute(AudioServer.get_bus_index(b), v)
+		_set_buses()
+var away := false: # 경주 화면이 아니다: 경주의 소리는 끄고 메뉴 음악과 단추 소리만 난다
+	set(v):
+		away = v
+		_set_buses()
 
 var _on := false # 소리를 낼 수 있다 (화면 없이 규칙만 도는 판에서는 꺼져 있다)
 var _clock := 0.0
@@ -93,7 +106,8 @@ var _tier := 0
 var _turbo_t := 0.0
 var _finished := false
 var _preview: AudioStreamPlayer
-var _click: AudioStreamPlayer
+var _ui := {} # 단추 소리 -> AudioStreamPlayer
+var _hush := false # "소리 듣기" 에서 하나라도 틀었으면 메뉴 음악을 쉰다
 var _feet: Array[AudioStreamPlayer] = [] # "소리 듣기" 의 달리는 소리
 var _walker := Seen.new()
 var _walk_left := 0.0
@@ -121,7 +135,7 @@ func _ready() -> void:
 			clip.loop = true
 		var p := AudioStreamPlayer.new()
 		p.stream = clip
-		p.bus = "Music" if id == "bgm_race" else "Sfx"
+		p.bus = {bgm_menu = "Master", bgm_race = "Music"}.get(id, "Sfx")
 		p.volume_linear = 0.0
 		add_child(p)
 		_loops[id] = p
@@ -135,15 +149,22 @@ func _ready() -> void:
 		_voices.append(q)
 	_preview = AudioStreamPlayer.new()
 	add_child(_preview)
-	_click = AudioStreamPlayer.new() # 시작 화면에서는 효과음 버스가 꺼져 있어서 따로 튼다
-	_click.stream = _clips.ui_click
-	_click.volume_linear = VOL.click
-	add_child(_click)
+	for kind: String in UI: # 메뉴에서는 효과음 버스가 꺼져 있어서 따로 튼다
+		_ui[kind] = AudioStreamPlayer.new()
+		_ui[kind].stream = _clips["ui_" + kind]
+		_ui[kind].volume_linear = UI[kind][0]
+		add_child(_ui[kind])
 	for i in 8:
 		_feet.append(AudioStreamPlayer.new())
 		add_child(_feet[i])
 	_on = true
-	muted = muted
+	_set_buses()
+
+
+func _set_buses() -> void:
+	if _on:
+		for b in ["Music", "Sfx"]:
+			AudioServer.set_bus_mute(AudioServer.get_bus_index(b), muted or away)
 
 
 func _bus(bus: String, send: String) -> int:
@@ -158,7 +179,7 @@ func _bus(bus: String, send: String) -> int:
 
 ## 한 번 나는 소리. o: rate 빠르기, jit 빠르기 흔들기, vjit 크기 흔들기, gap 같은 소리 최소 간격, low 자리가 없으면 포기, pan 좌우(-1..1), other 남의 소리, key 간격을 함께 재는 이름
 func play(id: String, vol: float, o: Dictionary = {}) -> void:
-	if muted or not _on:
+	if muted or away or not _on:
 		return
 	# 남의 소리 때문에 내 소리가 빠지지는 않는다. 내 소리가 방금 났으면 남의 같은 소리는 쉰다
 	var key: String = o.get("key", id)
@@ -240,6 +261,7 @@ func watch(dt: float, race: Race, on: bool, held: bool) -> void:
 	_listen_steps(dt)
 	var pl := race.me
 	var run := race.state == "run" and not held
+	_loop("bgm_menu", not on and not muted and not _hush, MUSIC * MENU_MUSIC, dt)
 	var bgm: AudioStreamPlayer = _loops.bgm_race
 	bgm.stream_paused = held and on
 	if not held or not on:
@@ -281,7 +303,7 @@ func watch(dt: float, race: Race, on: bool, held: bool) -> void:
 		play("lap_bell", VOL.bell)
 	_lap = lap
 	if pl.finished and not _finished:
-		play("bgm_result", VOL.result * MUSIC)
+		play("bgm_win" if pl.rank <= clampi(race.racers.size() / 2, 1, WIN_RANK) else "bgm_lose", VOL.result * MUSIC)
 	_finished = pl.finished
 	_state = race.state
 
@@ -304,6 +326,7 @@ func _watch_racer(q: Seen, quiet: bool, close: Array, dt: float) -> void:
 		q.form = r.form
 		q.atk_n = r.atk_n
 		q.fly = flying
+		q.crash = r.crash_n
 		q.ride = r.ride != null
 		q.gait = r.gait_c
 		return
@@ -322,6 +345,9 @@ func _watch_racer(q: Seen, quiet: bool, close: Array, dt: float) -> void:
 				duck()
 		else:
 			at("land_thud", r.s, r.u, mine, VOL.thud, {jit = 0.05})
+	if r.crash_n != q.crash: # 벽에 박았다
+		q.crash = r.crash_n
+		at("land_thud", r.s, r.u, mine, VOL.thud, {jit = 0.05})
 	if (r.ride != null) != q.ride:
 		q.ride = r.ride != null
 		if q.ride:
@@ -403,9 +429,6 @@ func hop() -> void: play("jump", VOL.hop, {rate = 1.3, jit = 0.05}) # 드리프�
 func sling() -> void: play("sling_whoosh", VOL.sling)
 func swish() -> void: play("sling_whoosh", VOL.sling * 0.7, {rate = 1.3, jit = 0.05}) # 아슬아슬하게 스치거나 통나무를 넘고 착지할 때
 func fall() -> void: play("fall_slip", VOL.fall)
-func click() -> void:
-	if not muted and _on:
-		_click.play()
 func jump() -> void: play("jump", VOL.jump, {jit = 0.04})
 func pad() -> void: play("boost_pad", VOL.pad)
 func moo() -> void: play("cow_moo", VOL.moo, {gap = 2.0})
@@ -420,10 +443,30 @@ func crush() -> void:
 		play("rock_smash", 0.75, {jit = 0.05, gap = 0.12})
 
 
+## 단추를 눌렀다. 글자를 보고 소리를 고른다
+func press(label: String) -> void:
+	for kind: String in ["back", "confirm"]:
+		if UI[kind][1].any(func(w: String) -> bool: return label.contains(w)):
+			_press(kind)
+			return
+	_press("click")
+
+
+func hover() -> void:
+	_press("hover")
+
+
+func _press(kind: String) -> void:
+	if not muted and _on:
+		_ui[kind].play()
+		played.emit("ui_" + kind, UI[kind][0], 0.0, 1.0, true)
+
+
 ## 하나씩 들어 보기. 음악과 이어지는 소리는 다시 누르면 꺼진다. 소리를 꺼 두었어도 난다
 func listen(id: String) -> void:
 	var again: bool = _preview.playing and _preview.stream == _clips[id] and id in LOOPED
 	listen_stop()
+	_hush = true
 	if again:
 		return
 	if id.begins_with("run_"): # 한 걸음만 들으면 알 수 없어서, 그 동물이 제 속도로 달리는 소리를 들려준다
@@ -438,6 +481,7 @@ func listen(id: String) -> void:
 func listen_stop() -> void:
 	_preview.stop()
 	_walk_left = 0.0
+	_hush = false
 
 
 func _listen_steps(dt: float) -> void:

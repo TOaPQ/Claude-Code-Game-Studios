@@ -22,6 +22,7 @@ func _run(seed_value: int, players: int, dt: float) -> Dictionary:
 	race.setup(roster, seed_value)
 	var lead := -1
 	var changes := 0
+	var laps := [] # 선두가 1바퀴, 2바퀴를 마친 순간의 순위
 	var form := {}
 	while not race.all_finished() and race.t < 300.0:
 		var before := race.racers.map(func(r: Racer): return [r.s, r.form, r.finished])
@@ -39,6 +40,9 @@ func _run(seed_value: int, players: int, dt: float) -> Dictionary:
 					form[f] = [0.0, 0.0]
 				form[f][0] += r.s - before[i][0]
 				form[f][1] += dt
+		if laps.size() < 2 and race.racers[li].s > Course.LAP * (laps.size() + 1):
+			race.update_ranks()
+			laps.append(race.racers.map(func(r: Racer): return r.rank))
 		if race.t > 5.0 and li != lead:
 			if lead >= 0:
 				changes += 1
@@ -48,4 +52,5 @@ func _run(seed_value: int, players: int, dt: float) -> Dictionary:
 		sum[key] = 0
 		for r in race.racers:
 			sum[key] += r.stats[key]
-	return {seed = seed_value, fin = race.racers.map(func(r: Racer): return snappedf(r.finish_t if r.finished else 999.0, 0.01)), changes = changes, form = form, stats = sum, falls = race.racers.reduce(func(a, r): return a + r.falls, 0)}
+	race.update_ranks()
+	return {seed = seed_value, r1 = laps[0], r2 = laps[1], f = race.racers.map(func(r: Racer): return r.rank), crashes = race.racers.reduce(func(a, r): return a + r.crashes, 0), fin = race.racers.map(func(r: Racer): return snappedf(r.finish_t if r.finished else 999.0, 0.01)), changes = changes, form = form, stats = sum, falls = race.racers.reduce(func(a, r): return a + r.falls, 0)}

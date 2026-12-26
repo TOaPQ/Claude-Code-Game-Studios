@@ -41,6 +41,7 @@ var drift_c := 0.0
 var drift_in := 0.0
 var drift_bias_now := 0.0
 var drift_mix := 0.0
+var gait_c := 0.0 # 그림의 걸음 수 (소수점 아래 = 걸음 안의 박자). 그리는 쪽(view.gd)이 채우고 발소리가 읽는다
 var mark_t := 0.0
 var turbo_t := 0.0
 var turbo_amt := 0.0

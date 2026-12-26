@@ -326,8 +326,8 @@ func _process(delta: float) -> void:
 		race.step(dt, inp)
 	else:
 		dt = 0.0
-	sfx.watch(delta, race, racing, held and race.net == null)
 	_render(dt, inp)
+	sfx.watch(delta, race, racing, held and race.net == null) # 그림이 발을 디딘 바로 그 프레임에 발소리가 나게 그린 뒤에 부른다
 	if ses:
 		ses.after_frame()
 	_after(delta)

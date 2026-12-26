@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://jsbpyqbrgy6f"
-path="res://.godot/imported/fs_hoof.wav-0cb53646a052f91bc0d46826dbf3c8c3.sample"
+uid="uid://d2jw1o0tlbho5"
+path="res://.godot/imported/run_trex_1.wav-09fb087a8bd089d1cb1cd0c72843d00a.sample"
 
 [deps]
 
-source_file="res://assets/sound/fs_hoof.wav"
-dest_files=["res://.godot/imported/fs_hoof.wav-0cb53646a052f91bc0d46826dbf3c8c3.sample"]
+source_file="res://assets/sound/run_trex_1.wav"
+dest_files=["res://.godot/imported/run_trex_1.wav-09fb087a8bd089d1cb1cd0c72843d00a.sample"]
 
 [params]
 

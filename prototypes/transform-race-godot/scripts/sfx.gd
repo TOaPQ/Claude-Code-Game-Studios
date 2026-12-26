@@ -13,7 +13,7 @@ signal played(id: String, vol: float, pan: float, rate: float, mine: bool)
 
 const DIR := "res://assets/sound/"
 const MUSIC := 0.34 # 음악은 효과음 아래에 깔린다
-const VOL := {whoosh = 0.6, hit = 0.9, fly = 0.55, thud = 0.8, poof = 0.75, sit = 0.8, step_me = 0.3, step_other = 0.18, loop = 0.42, tier = 0.7, turbo = 0.75, ignite = 0.85, pad = 0.7, jump = 0.5, smash = 0.8, bell = 0.75, moo = 0.8, crowd = 0.5, result = 0.6, count = 0.35, go = 0.45, scrape = 0.3, hop = 0.25, sling = 0.5, fall = 0.55, click = 0.35}
+const VOL := {whoosh = 0.6, hit = 0.9, fly = 0.55, thud = 0.8, poof = 0.75, sit = 0.8, step_me = 0.3, step_other = 0.18, loop = 0.42, tier = 0.7, turbo = 0.75, ignite = 0.85, pad = 0.7, jump = 0.5, smash = 0.8, bell = 0.75, moo = 0.8, result = 0.6, count = 0.35, go = 0.45, scrape = 0.3, hop = 0.25, sling = 0.5, fall = 0.55, click = 0.35}
 const MASTER_DB := -2.5 # 전체 크기 (브라우저판과 같은 0.75배). 8명 경주를 녹음해 재면 다 겹쳐도 가장 큰 곳이 0 dB 를 넘지 않고, 평균은 -19 LUFS 쯤이다
 const LIMIT_DB := -1.0 # 그래도 이보다 커지면 눌러 준다
 const NEAR := 6.0 # 남의 소리: 여기까지는 그대로
@@ -25,21 +25,25 @@ const MAX_VOICES := 16 # 이만큼 울리고 있으면 발소리는 포기한다
 const POOL := 32
 const FADE := 0.15 # 이어지는 소리가 켜지고 꺼지는 시간
 const DUCK := [0.55, 0.03, 0.2, 0.4] # 맞거나 부스터를 켤 때 음악을 줄이는 정도, 내려가는 시간, 머무는 시간, 돌아오는 시간
-# 모습별 발소리: [소리, 한 주기에 나는 횟수, 빠르기 배수, 한 주기에 가는 거리 m (걸음 표와 같은 값)]
-const STEP := {
-	goose = ["fs_webbed", 2, 1.1, 3.4], capybara = ["fs_paws", 2, 1.05, 3.6], human = ["fs_sneaker", 2, 1.0, 4.0], kangaroo = ["fs_hop", 1, 1.0, 7.5],
-	giraffe = ["fs_hoof", 2, 0.9, 5.3], rhino = ["fs_heavy", 2, 1.15, 4.6], elephant = ["fs_heavy", 2, 0.9, 3.9], trex = ["fs_heavy", 2, 0.75, 9.0],
-}
-const STEP_GAP := 0.1
-const STEP_MIN := 0.14 # 이보다 잦으면 한 걸음 건너 한 번
+# 달리는 발소리: 그림의 다리가 땅에 닿는 순간마다 한 번. 다리별 박자는 걸음 표(Rig.RIGC 의 off)를 그대로 읽는다
+## 모습마다 한 걸음짜리 소리가 몇 개 있나 (run_<모습>_<번호>)
+const STEP_SETS := {goose = 4, capybara = 4, human = 4, kangaroo = 4, giraffe = 4, rhino = 4, elephant = 3, trex = 3}
+## 모습별 크기 (dB). 작은 동물은 작게, 큰 동물은 크게
+const STEP_DB := {goose = -6.0, capybara = -5.0, human = -4.0, kangaroo = -3.0, giraffe = -2.5, rhino = -1.5, elephant = -0.5, trex = 0.0}
+const STEP_GAP := 0.035 # 한 선수의 발소리 사이 최소 간격
+const STEP_RATE := 9.0 # 초당 발소리가 이보다 많아지면 거의 같이 딛는 발들은 첫 발만 낸다. 네 발이 고르게 딛는 코끼리는 한 발 걸러 낸다
+const STEP_GROUP := 0.2 # 이 박자 안에 이어 딛는 발은 한 묶음
+const STEP_LATE := [0.72, 0.13] # 앞 발소리 뒤 [둘째] 초 안에 이어지는 발은 [첫째] 배로 작게 (다그닥의 뒷박)
+const STEP_FAST := [5.0, 0.6] # 초당 발소리가 [첫째]를 넘으면 그만큼 한 번을 작게, 가장 작게는 [둘째] 배
+const LISTEN_STEPS := 2.5 # "소리 듣기" 에서 달리는 소리를 들려주는 시간
 const STEP_NEAR := 3 # 발소리를 내는 남의 선수 수
 ## 시작 화면의 "소리 듣기" 에 나오는 순서와 이름
 const LIST := [
 	["bgm_race", "배경 음악"], ["bgm_result", "결과 음악"],
-	["fs_webbed", "물갈퀴 발"], ["fs_paws", "작은 발"], ["fs_sneaker", "운동화"], ["fs_hoof", "발굽"], ["fs_heavy", "무거운 발"], ["fs_hop", "깡충"],
+	["run_goose_1", "거위 달리기"], ["run_capybara_1", "카피바라 달리기"], ["run_human_1", "사람 달리기"], ["run_kangaroo_1", "캥거루 달리기"], ["run_giraffe_1", "기린 달리기"], ["run_rhino_1", "코뿔소 달리기"], ["run_elephant_1", "코끼리 달리기"], ["run_trex_1", "티라노 달리기"],
 	["atk_whoosh", "휘두르기"], ["hit_impact_a", "맞음 1"], ["hit_impact_b", "맞음 2"], ["fly_away", "날아감"], ["land_thud", "착지"], ["capy_sit", "올라타기"],
 	["drift_loop", "드리프트"], ["drift_tier", "드리프트 단계"], ["turbo_burst", "미니 터보"], ["boost_ignite", "부스터"], ["boost_wind_loop", "부스터 바람"], ["boost_pad", "가속 발판"],
-	["jump", "점프"], ["log_smash", "통나무"], ["rock_smash", "바위"], ["transform_poof", "변신"], ["lap_bell", "바퀴 종"], ["cow_moo", "소"], ["crowd_cheer", "환호"],
+	["jump", "점프"], ["log_smash", "통나무"], ["rock_smash", "바위"], ["transform_poof", "변신"], ["lap_bell", "바퀴 종"], ["cow_moo", "소"],
 	["count_tick", "출발 셈"], ["count_go", "출발"], ["wall_scrape", "벽 긁힘"], ["sling_whoosh", "스쳐 지나감"], ["fall_slip", "떨어짐"], ["ui_click", "단추"],
 ]
 const LOOPED := ["bgm_race", "drift_loop", "boost_wind_loop"]
@@ -60,9 +64,9 @@ class Seen:
 	var atk_n := 0
 	var fly := false
 	var ride := false
-	var s := 0.0
-	var walked := 0.0
+	var gait := 0.0
 	var step_t := -9.0
+	var step_k := 0
 
 
 var muted := false:
@@ -90,6 +94,9 @@ var _turbo_t := 0.0
 var _finished := false
 var _preview: AudioStreamPlayer
 var _click: AudioStreamPlayer
+var _feet: Array[AudioStreamPlayer] = [] # "소리 듣기" 의 달리는 소리
+var _walker := Seen.new()
+var _walk_left := 0.0
 
 
 func _ready() -> void:
@@ -99,8 +106,11 @@ func _ready() -> void:
 	lim.pre_gain_db = MASTER_DB
 	lim.ceiling_db = LIMIT_DB
 	AudioServer.add_bus_effect(0, lim)
-	for q in LIST:
-		var id: String = q[0]
+	var ids: Array = LIST.map(func(q: Array) -> String: return q[0])
+	for form: String in STEP_SETS:
+		for k in STEP_SETS[form]:
+			ids.append(_step_id(form, k))
+	for id: String in ids:
 		_clips[id] = load(DIR + id + (".ogg" if id.begins_with("bgm") else ".wav"))
 	for id: String in LOOPED:
 		var clip: AudioStream = _clips[id]
@@ -129,6 +139,9 @@ func _ready() -> void:
 	_click.stream = _clips.ui_click
 	_click.volume_linear = VOL.click
 	add_child(_click)
+	for i in 8:
+		_feet.append(AudioStreamPlayer.new())
+		add_child(_feet[i])
 	_on = true
 	muted = muted
 
@@ -224,6 +237,7 @@ func watch(dt: float, race: Race, on: bool, held: bool) -> void:
 	if not _on:
 		return
 	_clock += dt
+	_listen_steps(dt)
 	var pl := race.me
 	var run := race.state == "run" and not held
 	var bgm: AudioStreamPlayer = _loops.bgm_race
@@ -248,7 +262,7 @@ func watch(dt: float, race: Race, on: bool, held: bool) -> void:
 	var quiet := race.state == "count" or (_state != race.state and race.state != "run") # 출발 전에는 상태만 맞춰 둔다
 	var close := _nearest(race, pl)
 	for q in _seen:
-		_watch_racer(q, quiet, close)
+		_watch_racer(q, quiet, close, dt)
 	# 내 선수만 듣는 소리
 	var R := Cfg.RACE
 	_loop("drift_loop", run and pl.drifting and pl.y <= 0.05 and not pl.finished, VOL.loop, dt)
@@ -266,10 +280,7 @@ func watch(dt: float, race: Race, on: bool, held: bool) -> void:
 	if run and _state == "run" and lap > _lap and lap < Course.LAPS:
 		play("lap_bell", VOL.bell)
 	_lap = lap
-	if _state == "count" and run:
-		play("crowd_cheer", VOL.crowd, {gap = 5.0})
 	if pl.finished and not _finished:
-		play("crowd_cheer", VOL.crowd, {gap = 1.0})
 		play("bgm_result", VOL.result * MUSIC)
 	_finished = pl.finished
 	_state = race.state
@@ -284,7 +295,7 @@ func _nearest(race: Race, pl: Racer) -> Array:
 	return others
 
 
-func _watch_racer(q: Seen, quiet: bool, close: Array) -> void:
+func _watch_racer(q: Seen, quiet: bool, close: Array, dt: float) -> void:
 	var r := q.r
 	var mine := r == _ear
 	var flying := not r.fly.is_empty()
@@ -294,8 +305,7 @@ func _watch_racer(q: Seen, quiet: bool, close: Array) -> void:
 		q.atk_n = r.atk_n
 		q.fly = flying
 		q.ride = r.ride != null
-		q.s = r.s
-		q.walked = 0.0
+		q.gait = r.gait_c
 		return
 	if r.form != q.form:
 		q.form = r.form
@@ -316,25 +326,63 @@ func _watch_racer(q: Seen, quiet: bool, close: Array) -> void:
 		q.ride = r.ride != null
 		if q.ride:
 			at("capy_sit", r.s, r.u, mine, VOL.sit)
-	# 발소리: 달린 거리로 박자를 잡는다
-	var ds := r.s - q.s
-	q.s = r.s
-	if not STEP.has(r.form) or r.y > 0.03 or flying or r.ride != null or r.fall > 0.0 or r.finished:
-		q.walked = 0.0
+	_steps(q, mine, mine or r in close, dt)
+
+
+func _step_id(form: String, k: int) -> String:
+	return "run_%s_%d" % [form, k + 1]
+
+
+## 발소리: 지난 프레임 뒤로 땅에 닿은 다리마다 한 번
+func _steps(q: Seen, mine: bool, near: bool, dt: float) -> void:
+	var r := q.r
+	var from := q.gait
+	var to := r.gait_c
+	q.gait = to
+	if not near or not STEP_SETS.has(r.form) or r.y > 0.03 or not r.fly.is_empty() or r.ride != null or r.fall > 0.0 or r.finished:
 		return
-	if ds > 0.0 and ds < 4.0:
-		q.walked += ds
-	var S: Array = STEP[r.form]
-	var every: float = S[3] / S[1]
-	if every / maxf(1.0, absf(r.v)) < STEP_MIN:
-		every *= 2.0
-	if q.walked < every:
+	if to <= from or to - from > 0.5: # 서 있거나, 모습이 바뀌어 박자가 건너뛰었다
 		return
-	q.walked = fmod(q.walked, every)
-	if _clock - q.step_t < STEP_GAP or not (mine or r in close):
-		return
-	q.step_t = _clock
-	at(S[0], r.s, r.u, mine, VOL.step_me if mine else VOL.step_other, {rate = S[2], jit = 0.08, vjit = 0.15, gap = 0.03, low = true})
+	for v in _falls(q, r.form, from, to, dt):
+		at(_step_id(r.form, q.step_k), r.s, r.u, mine, (VOL.step_me if mine else VOL.step_other) * v, {jit = 0.06, vjit = 0.2, gap = 0.03, low = true})
+
+
+## 걸음 수가 from 에서 to 로 가는 사이에 땅에 닿은 발마다 그 소리의 크기 배수. 몇 번째 소리를 낼지는 q.step_k 에 남긴다
+func _falls(q: Seen, form: String, from: float, to: float, dt: float) -> Array[float]:
+	var out: Array[float] = []
+	var off: Array = Rig.RIGC[form].gait.off
+	var hz := (to - from) / maxf(dt, 0.001)
+	var crowded := hz * off.size() > STEP_RATE
+	var groups := 0
+	for a: float in off:
+		groups += int(_leads(a, off))
+	for a: float in off:
+		if floorf(to + a) <= floorf(from + a) or (crowded and not _leads(a, off)):
+			continue
+		var since := _clock - q.step_t
+		if since < STEP_GAP:
+			continue
+		q.step_t = _clock
+		var n: int = STEP_SETS[form]
+		q.step_k = (q.step_k + _rng.randi_range(1, n - 1)) % n # 같은 소리를 연달아 내지 않는다
+		var per := hz * (groups if crowded else off.size())
+		var vol := db_to_linear(STEP_DB[form]) * clampf(sqrt(STEP_FAST[0] / maxf(per, 0.1)), STEP_FAST[1], 1.0)
+		if since < STEP_LATE[1]:
+			vol *= STEP_LATE[0]
+		out.append(vol)
+	return out
+
+
+## 발소리가 너무 잦을 때도 소리를 낼 발인가: 묶음의 첫 발 (바로 앞에 딛는 발이 없다. off 가 클수록 먼저 딛는다).
+## 네 발이 다 따로 딛으면 마주 보는 두 발만 (초당 열여섯 번이 되면 걸음이 뭉쳐 우르릉거리기만 한다)
+func _leads(a: float, off: Array) -> bool:
+	var first := func(x: float) -> bool:
+		return not off.any(func(b: float) -> bool:
+			var d := fposmod(b - x, 1.0)
+			return d > 0.001 and d < STEP_GROUP)
+	if off.size() == 4 and off.all(first):
+		return fposmod(a, 0.5) < 0.01
+	return first.call(a)
 
 
 func _impact() -> String:
@@ -375,8 +423,12 @@ func crush() -> void:
 ## 하나씩 들어 보기. 음악과 이어지는 소리는 다시 누르면 꺼진다. 소리를 꺼 두었어도 난다
 func listen(id: String) -> void:
 	var again: bool = _preview.playing and _preview.stream == _clips[id] and id in LOOPED
-	_preview.stop()
+	listen_stop()
 	if again:
+		return
+	if id.begins_with("run_"): # 한 걸음만 들으면 알 수 없어서, 그 동물이 제 속도로 달리는 소리를 들려준다
+		_walker.form = id.get_slice("_", 1)
+		_walk_left = LISTEN_STEPS
 		return
 	_preview.stream = _clips[id]
 	_preview.volume_linear = MUSIC if id.begins_with("bgm") else 0.9
@@ -385,3 +437,18 @@ func listen(id: String) -> void:
 
 func listen_stop() -> void:
 	_preview.stop()
+	_walk_left = 0.0
+
+
+func _listen_steps(dt: float) -> void:
+	if _walk_left <= 0.0:
+		return
+	_walk_left -= dt
+	var from := _walker.gait
+	_walker.gait += dt * Rig.pace(Rig.RIGC[_walker.form], Cfg.speed(_walker.form), 1.0)
+	for v in _falls(_walker, _walker.form, from, _walker.gait, dt):
+		var p: AudioStreamPlayer = _feet.pop_front()
+		_feet.append(p)
+		p.stream = _clips[_step_id(_walker.form, _walker.step_k)]
+		p.volume_linear = 0.9 * v
+		p.play()

@@ -116,6 +116,7 @@ func pose(dt: float, t: float, attack_wind: float = Cfg.FEEL.wind) -> void:
 		pos.y += 0.3 if heavy else 0.5
 	if not far:
 		rig.animate(sp, dt, run, t, tilt)
+		r.gait_c = rig.steps()
 		var winding := r.wind > 0.0 and r.wind_form == r.form
 		var q: float = 1.0 - r.sk_t / Cfg.SKILL_T[r.form] if r.sk_t > 0.0 and r.sk_form == r.form else -1.0
 		rig.skill(minf(1.0, r.y / 0.5) if in_air and r.stun <= 0.0 else 0.0, 1.0 - r.wind / attack_wind if winding else 0.0, clampf(q, -1.0, 1.0), r.aim)

@@ -319,14 +319,23 @@ func _rot(i: int) -> Quaternion:
 	return _q[i] if _q.has(i) else Basis.from_euler(_e[i], EULER_ORDER_ZXY if _is_root[i] else EULER_ORDER_XYZ).get_rotation_quaternion()
 
 
+## 지금까지의 걸음 수. 다리 i 는 이 값 + off[i] 가 정수가 되는 순간 땅에 닿는다
+func steps() -> float:
+	return _cyc
+
+
+## 속도 sp 로 달릴 때 초당 걸음 수 (c = RIGC 의 한 줄)
+static func pace(c: Dictionary, sp: float, run: float) -> float:
+	if c.has("hz"):
+		return c.hz * minf(1.0, sp / 4.0)
+	return sp / maxf(maxf(2.0 * c.gait.half * run / c.gait.duty, sp / GAIT_FMAX), 0.05) * minf(1.0, sp / 1.5)
+
+
 ## 걸음 박자를 속도에 맞춘다: 초당 걸음 수와 발이 땅에 붙은 비율
 func _gait_step(sp: float, dt: float, run: float) -> void:
 	var duty: float = C.gait.duty
 	var a2: float = 2.0 * gait.half * run
-	if C.has("hz"):
-		_hz = C.hz * minf(1.0, sp / 4.0)
-	else:
-		_hz = sp / maxf(maxf(a2 / duty, sp / GAIT_FMAX), 0.05) * minf(1.0, sp / 1.5)
+	_hz = pace(C, sp, run)
 	_cyc += dt * _hz
 	gait.duty = clampf(a2 * _hz / sp, 0.08, duty) if sp > 0.3 and _hz > 0.0 else duty
 

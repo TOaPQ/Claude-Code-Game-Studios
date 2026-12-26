@@ -4,7 +4,7 @@
     V0=/mnt/project-files/transform-race/v0
     python3 tools/make_sounds.py $V0/sound-game-1226 $V0/sound-elevenlabs/loops-1226b $V0/sound assets/sound
 
-차례대로 짧은 효과음(WAV) 폴더, 이어지는 소리(WAV) 폴더, 음악 폴더, 나올 폴더다. 이어지는 소리는 make_loops.py 가 만든다.
+차례대로 효과음(WAV) 폴더, 새로 다듬은 효과음(WAV) 폴더, 음악 폴더, 나올 폴더다. 둘째 폴더는 make_clips.py 가 만들고, 이름이 같으면 이쪽을 쓴다.
 
 - 짧은 소리는 WAV 를 그대로 복사한다.
 - 이어지는 소리(드리프트, 부스터 바람)는 끝 0.15 초를 처음과 겹쳐 섞어서, 그냥 반복해도 이음매가 없게 만든다.
@@ -47,13 +47,14 @@ def seamless(x):
     return out
 
 
-def main(effects, loops, music, dst):
+def main(effects, remade, music, dst):
     dst.mkdir(parents=True, exist_ok=True)
-    for f in sorted(effects.glob("*.wav")):
-        if f.stem not in SKIP + LOOPS:
+    clips = {f.stem: f for d in (effects, remade) for f in sorted(d.glob("*.wav"))}
+    for name, f in clips.items():
+        if name in LOOPS:
+            write_wav(dst / f.name, seamless(read_wav(f)))
+        elif name not in SKIP:
             shutil.copyfile(f, dst / f.name)
-    for name in LOOPS:
-        write_wav(dst / (name + ".wav"), seamless(read_wav(loops / (name + ".wav"))))
     for name, rel in MUSIC:
         cut = float((music / "mp3" / (name + ".dur")).read_text())
         subprocess.run(

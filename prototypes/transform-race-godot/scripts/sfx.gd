@@ -1,5 +1,5 @@
 # PROTOTYPE - NOT FOR PRODUCTION
-# 소리: 녹음된 소리와 음악(assets/sound), 그리고 신호음 같은 짧은 합성음.
+# 소리: 일레븐랩스로 뽑은 효과음과 음악(assets/sound). 합성한 전자음은 없다 (2026-12-26 모두 바꿨다).
 # 규칙과 크기는 브라우저판 sound.js 를 그대로 옮겼다.
 #   대부분의 소리는 watch() 가 매 프레임 선수들의 상태가 바뀐 것을 보고 낸다 (변신, 공격, 날아감, 착지, 발소리).
 #   울음소리는 사용자가 빼라고 했다 (2026-12-26). 다시 넣지 말 것.
@@ -11,10 +11,9 @@ extends Node
 ## 소리 하나를 틀 때마다 (시험용). mine 이 false 면 남의 선수가 낸 소리
 signal played(id: String, vol: float, pan: float, rate: float, mine: bool)
 
-const RATE := 22050
 const DIR := "res://assets/sound/"
 const MUSIC := 0.34 # 음악은 효과음 아래에 깔린다
-const VOL := {whoosh = 0.6, hit = 0.9, fly = 0.55, thud = 0.8, poof = 0.75, sit = 0.8, step_me = 0.3, step_other = 0.18, loop = 0.42, tier = 0.7, turbo = 0.75, ignite = 0.85, pad = 0.7, jump = 0.5, smash = 0.8, bell = 0.75, moo = 0.8, crowd = 0.5, result = 0.6}
+const VOL := {whoosh = 0.6, hit = 0.9, fly = 0.55, thud = 0.8, poof = 0.75, sit = 0.8, step_me = 0.3, step_other = 0.18, loop = 0.42, tier = 0.7, turbo = 0.75, ignite = 0.85, pad = 0.7, jump = 0.5, smash = 0.8, bell = 0.75, moo = 0.8, crowd = 0.5, result = 0.6, count = 0.35, go = 0.45, scrape = 0.3, hop = 0.25, sling = 0.5, fall = 0.55, click = 0.35}
 const MASTER_DB := -2.5 # 전체 크기 (브라우저판과 같은 0.75배). 8명 경주를 녹음해 재면 다 겹쳐도 가장 큰 곳이 0 dB 를 넘지 않고, 평균은 -19 LUFS 쯤이다
 const LIMIT_DB := -1.0 # 그래도 이보다 커지면 눌러 준다
 const NEAR := 6.0 # 남의 소리: 여기까지는 그대로
@@ -41,6 +40,7 @@ const LIST := [
 	["atk_whoosh", "휘두르기"], ["hit_impact_a", "맞음 1"], ["hit_impact_b", "맞음 2"], ["fly_away", "날아감"], ["land_thud", "착지"], ["capy_sit", "올라타기"],
 	["drift_loop", "드리프트"], ["drift_tier", "드리프트 단계"], ["turbo_burst", "미니 터보"], ["boost_ignite", "부스터"], ["boost_wind_loop", "부스터 바람"], ["boost_pad", "가속 발판"],
 	["jump", "점프"], ["log_smash", "통나무"], ["rock_smash", "바위"], ["transform_poof", "변신"], ["lap_bell", "바퀴 종"], ["cow_moo", "소"], ["crowd_cheer", "환호"],
+	["count_tick", "출발 셈"], ["count_go", "출발"], ["wall_scrape", "벽 긁힘"], ["sling_whoosh", "스쳐 지나감"], ["fall_slip", "떨어짐"], ["ui_click", "단추"],
 ]
 const LOOPED := ["bgm_race", "drift_loop", "boost_wind_loop"]
 
@@ -89,17 +89,10 @@ var _tier := 0
 var _turbo_t := 0.0
 var _finished := false
 var _preview: AudioStreamPlayer
-# 합성음
-var _cache := {}
-var _players: Array[AudioStreamPlayer] = []
-var _next := 0
+var _click: AudioStreamPlayer
 
 
 func _ready() -> void:
-	for i in 10:
-		var p := AudioStreamPlayer.new()
-		add_child(p)
-		_players.append(p)
 	_bus("Music", "Master")
 	_bus("Sfx", "Master")
 	var lim := AudioEffectHardLimiter.new() # 여럿이 겹쳐도 찢어지지 않게
@@ -132,6 +125,10 @@ func _ready() -> void:
 		_voices.append(q)
 	_preview = AudioStreamPlayer.new()
 	add_child(_preview)
+	_click = AudioStreamPlayer.new() # 시작 화면에서는 효과음 버스가 꺼져 있어서 따로 튼다
+	_click.stream = _clips.ui_click
+	_click.volume_linear = VOL.click
+	add_child(_click)
 	_on = true
 	muted = muted
 
@@ -351,6 +348,16 @@ func smash(o: Dictionary) -> void:
 	at("log_smash" if o.type == "log" else "rock_smash", o.s, o.u, false, VOL.smash * k, {jit = 0.05, gap = 0.1})
 
 
+func tick() -> void: play("count_tick", VOL.count, {rate = 1.5}) # 출발음보다 꼭 한 옥타브 아래
+func go() -> void: play("count_go", VOL.go)
+func scrape() -> void: play("wall_scrape", VOL.scrape, {jit = 0.1, vjit = 0.15})
+func hop() -> void: play("jump", VOL.hop, {rate = 1.3, jit = 0.05}) # 드리프트를 시작하는 작은 깡충
+func sling() -> void: play("sling_whoosh", VOL.sling)
+func swish() -> void: play("sling_whoosh", VOL.sling * 0.7, {rate = 1.3, jit = 0.05}) # 아슬아슬하게 스치거나 통나무를 넘고 착지할 때
+func fall() -> void: play("fall_slip", VOL.fall)
+func click() -> void:
+	if not muted and _on:
+		_click.play()
 func jump() -> void: play("jump", VOL.jump, {jit = 0.04})
 func pad() -> void: play("boost_pad", VOL.pad)
 func moo() -> void: play("cow_moo", VOL.moo, {gap = 2.0})
@@ -378,58 +385,3 @@ func listen(id: String) -> void:
 
 func listen_stop() -> void:
 	_preview.stop()
-
-
-# ───────── 합성음 ─────────
-# 브라우저판 beep() 과 같은 식 (주파수와 크기가 지수로 줄어든다)
-
-## type: "sine" "square" "sawtooth" "triangle", noise = true 면 걸러 낸 잡음
-func beep(type: String, f0: float, f1: float, dur: float, vol: float = 0.15, noise: bool = false) -> void:
-	if muted or not _on:
-		return
-	var key := "%s|%d|%d|%.2f|%.2f|%s" % [type, int(f0 / 20.0) * 20, int(f1 / 20.0) * 20, dur, vol, noise]
-	if not _cache.has(key):
-		_cache[key] = _make(type, f0, f1, dur, vol, noise)
-	var p := _players[_next]
-	_next = (_next + 1) % _players.size()
-	p.stream = _cache[key]
-	p.play()
-
-
-func _make(type: String, f0: float, f1: float, dur: float, vol: float, noise: bool) -> AudioStreamWAV:
-	var n := int(RATE * dur)
-	var data := PackedByteArray()
-	data.resize(n * 2)
-	var ph := 0.0
-	var lp := 0.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 12345
-	for i in n:
-		var t := float(i) / n
-		var f := f0 * pow(f1 / f0, t)
-		var g := vol * pow(0.001 / vol, t)
-		var v := 0.0
-		if noise:
-			var x := (rng.randf() * 2.0 - 1.0) * (1.0 - t)
-			var a := clampf(TAU * f / RATE, 0.0, 1.0)
-			lp += (x - lp) * a
-			v = lp
-		else:
-			ph = fmod(ph + f / RATE, 1.0)
-			match type:
-				"square": v = 1.0 if ph < 0.5 else -1.0
-				"sawtooth": v = ph * 2.0 - 1.0
-				"triangle": v = 4.0 * absf(ph - 0.5) - 1.0
-				_: v = sin(ph * TAU)
-		data.encode_s16(i * 2, int(clampf(v * g, -1.0, 1.0) * 32767.0))
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = RATE
-	w.data = data
-	return w
-
-
-func tick() -> void: beep("square", 440, 440, 0.12, 0.1)
-func go() -> void: beep("square", 880, 880, 0.4, 0.12)
-func fall() -> void: beep("sine", 700, 120, 0.7, 0.12)
-func land() -> void: beep("sine", 500, 900, 0.15, 0.1)

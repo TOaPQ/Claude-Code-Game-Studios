@@ -41,7 +41,6 @@ var drift_c := 0.0
 var drift_in := 0.0
 var drift_bias_now := 0.0
 var drift_mix := 0.0
-var skid_t := 0.0
 var mark_t := 0.0
 var turbo_t := 0.0
 var turbo_amt := 0.0
@@ -146,7 +145,7 @@ func reset() -> void:
 	u = col * G.gap
 	y = 0.0; lift = 0.0; vy = 0.0; u_vel = 0.0; v = 0.0; lat_v = 0.0; thr = 0.0; turn_now = 0.0; steer_now = 0.0
 	drifting = false; turn_dir = 0.0; drift_c = 0.0; drift_in = 0.0; drift_bias_now = 0.0; drift_mix = 0.0
-	skid_t = 0.0; mark_t = 0.0; turbo_t = 0.0; turbo_amt = 0.0; wall_k = 1.0; wall_t = 0.0; scrape_until = 0.0
+	mark_t = 0.0; turbo_t = 0.0; turbo_amt = 0.0; wall_k = 1.0; wall_t = 0.0; scrape_until = 0.0
 	nitro = 0.0; nitro_t = 0.0; trail_t = 0.0; lean_f = 0.0; boost_t = 0.0; surge = 0.0; burst_t = 0.0; draft_t = 0.0; draft_out = 0.0; sling_t = 0.0; mud = false
 	stun = 0.0; immune = 0.0; v_keep = 0.0; spin = 0.0; launched = false; cd = 1.5; wind = 0.0; wind_form = ""; sk_t = 0.0; sk_form = ""; aim = 0.0
 	dodge_t = 0.0; dodge_cd = 0.0; near_cd = 0.0; fly = {}; fly_u = 0.0; ride = null; ride_t = 0.0; ridden_t = 0.0
@@ -182,7 +181,6 @@ func turbo(t: Array) -> void:
 		fx.burst(p, 14, 0xffb23a, 8, 0.2 * K, 0.4, 1.0, null, "spark")
 		fx.burst(p, 3, 0xfff2d8, 5, 0.16 * K, 0.35, 1.0, null, "puff")
 	if me:
-		sfx.beep("sawtooth", 300, 900, 0.25, 0.1)
 		race.shake = maxf(race.shake, 0.12)
 	stats.turbos += 1
 
@@ -378,7 +376,7 @@ func near_miss(p: Vector3) -> void:
 	nitro = minf(1.0, nitro + Cfg.FEEL.near_gain)
 	if me:
 		fx.burst(p, 8, 0x6fd6ff, 6, 0.22, 0.4)
-		sfx.land()
+		sfx.swish()
 
 
 # ───────── 한 걸음 ─────────
@@ -511,7 +509,7 @@ func step(dt: float, inp: Dictionary) -> void:
 				if scrape_until <= race.t:
 					scrape_until = race.t + 0.25
 					if me:
-						sfx.beep("", 500, 200, 0.12, 0.08, true)
+						sfx.scrape()
 				stats.scrape += dt
 	# 위아래
 	air_t = air_t + dt if y > 0.0 else 0.0
@@ -646,7 +644,7 @@ func _human(dt: float, inp: Dictionary) -> float:
 	var dk: bool = inp.drift
 	# 버튼 드리프트 (마리오 카트, 카트라이더 방식): 방향키를 누른 채 드리프트 키를 누르고 있는 동안 모이고, 떼면 모은 만큼 터진다
 	if not drifting and dk and turn != 0.0 and fast:
-		drifting = true; turn_dir = turn; drift_c = 0.0; skid_t = 0.0
+		drifting = true; turn_dir = turn; drift_c = 0.0
 		if y <= 0.001: # 폴짝 뛰며 시작한다
 			vy = Cfg.DRIFT_FEEL.hop
 			y = 0.01
@@ -701,7 +699,7 @@ func _human(dt: float, inp: Dictionary) -> float:
 
 func drift_start_fx() -> void:
 	if me:
-		sfx.beep("square", 420, 640, 0.07, 0.06)
+		sfx.hop()
 	fx.burst(fx.behind(self, F.len * 0.7, -turn_dir * F.half, Course.ground_h(s, u) + 0.25), 4, 0xf6f1e6, 3, 0.3 * Fx.body_scale(F), 0.45, 0.3, null, "puff")
 
 
@@ -727,7 +725,7 @@ func _draft_step(dt: float) -> void:
 			if draft_t >= R.draft_need:
 				sling_t = R.sling_t
 				if me:
-					sfx.beep("sine", 500, 1100, 0.2, 0.08)
+					sfx.sling()
 			draft_t = 0.0
 
 
@@ -755,7 +753,7 @@ func _land() -> void:
 	if cleared_log and form == "human" and stun <= 0.0:
 		burst_t = Cfg.LAND_BURST.time
 		if me:
-			sfx.land()
+			sfx.swish()
 		fx.burst(world_pos(), 8, fx.dust_color, 4, 0.22, 0.4)
 	cleared_log = false
 
@@ -838,7 +836,7 @@ func _obstacles(prev_s: float) -> void:
 					race.break_obst(i, self)
 				fx.burst(world_pos(), 14, World.COL.yellow, 8, 0.28, 0.5)
 				if me:
-					sfx.go()
+					sfx.pad()
 				continue
 			if o.type == "beam" and y > 2.6:
 				last_obst = i
@@ -919,19 +917,12 @@ func drift_fx(dt: float, tier: int, was: int) -> void:
 	var ox := cos(fc)
 	var oz := sin(fc)
 	if tier > was: # 단계가 오르는 순간: 번쩍 하고 불똥이 터진다
-		if me:
-			sfx.beep("square", 560 + tier * 160, 840 + tier * 240, 0.08, 0.08)
 		for sd in [-1.0, 1.0]:
 			fx.glow_at(rear.call(sd, 0.2), R.sparks[tier], 1.2 * K, 0.18)
 			if living():
 				fx.burst(rear.call(sd, 0.15), 4, R.sparks[tier], 4, 0.2 * K, 0.4, 0.3, null, "puff")
 			else:
 				fx.burst(rear.call(sd, 0.2), 12, R.sparks[tier], 7, 0.1, 0.35, 1.1, null, "spark")
-	skid_t -= dt
-	if skid_t <= 0.0 and y <= 0.05:
-		skid_t = 0.16
-		if me:
-			sfx.beep("", 1500 + tier * 250, 1100, 0.14, 0.05, true)
 	if y <= 0.05:
 		mark_t -= dt
 		if mark_t <= 0.0: # 바퀴 자국: 뒷바퀴마다 이어지는 띠

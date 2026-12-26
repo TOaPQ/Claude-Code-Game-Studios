@@ -235,7 +235,7 @@ func _word(to: Control, label: String, at: Vector2, act: Callable, px: float = 4
 	b.position = at - Vector2(b.size.x * 0.5 * side, 0)
 	b.pressed.connect(func() -> void:
 		game.sfx.muted = game.muted
-		game.sfx.tick()
+		game.sfx.click()
 		act.call())
 	to.add_child(b)
 	return b

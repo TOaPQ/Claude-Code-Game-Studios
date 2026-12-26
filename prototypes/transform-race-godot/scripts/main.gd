@@ -205,7 +205,6 @@ func quit_race() -> void:
 
 
 func _on_me_finish() -> void:
-	sfx.go()
 	_end_t = END_WAIT
 
 

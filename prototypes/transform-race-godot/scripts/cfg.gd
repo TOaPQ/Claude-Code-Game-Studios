@@ -3,14 +3,15 @@
 class_name Cfg
 extends RefCounted
 
-## 전체 빠르기: 모든 모습의 속도와 가속 효과에 곱한다 (브라우저판 CFG.pace). 2026-12-27 "속도감이 너무 떨어져": 1.3 -> 1.75
-const PACE := 1.75
+## 전체 빠르기: 모든 모습의 속도와 가속 효과에 곱한다 (브라우저판 CFG.pace). 2026-12-27 "속도감이 너무 떨어져": 1.3 -> 1.75 -> 2.0
+const PACE := 2.0
+const ACCEL := PACE / 1.75 # 표의 accel 은 1.75 때 정한 값이라 빨라진 만큼 같이 키운다
 const GRAVITY := 22.0
 const FALL_TIME := 1.0
 const IMMUNE := 2.0
 const STUN_SPEED := 0.6
 ## thump = 큰 동물의 발이 닿을 때 카메라가 내려앉는 거리(m), follow = 카메라가 따라붙는 빠르기
-const CAM := {back = 4.5, back_big = 5.0, up = 2.5, up_big = 1.7, look = 7.0, fov = 64.0, fov_fast = 26.0, thump = 0.16, follow = 10.0}
+const CAM := {back = 4.5, back_big = 5.0, up = 2.5, up_big = 1.7, look = 7.0, fov = 64.0, fov_fast = 32.0, thump = 0.16, follow = 10.0}
 const THROTTLE := {accel = 1.0 / 3.0, brake = 1.3, reverse = 0.7, coast = 0.1, reverse_speed = 0.45}
 ## 부스터: boost 는 PACE 를 곱해서 쓴다
 const NITRO := {fill = 14.0, fill_slow = 20.0, boost = 12.0, time = 2.2, fov = 11.0, shake = 0.12, lines = 1.5}
@@ -32,9 +33,9 @@ const RACE := {
 
 ## 드리프트를 안 쓰면 벽에 박는다 (2026-12-27 사용자): 살짝 피하는 것(burst 라디안까지)은 예전처럼 빠르고, 그보다 계속 꺾으면
 ## 옆으로 버티는 힘 g (m/s2) 까지만 돈다. 최고 속도에서 도는 반지름 = v x v / g
-const GRIP := {g = 7.5, burst = 0.36}
+const GRIP := {g = 9.8, burst = 0.36}
 ## 벽: 벽 쪽으로 vn (m/s) 보다 빠르게 닿으면 튕겨 나온다. 속도가 keep 배로 줄고 hold 초 동안 최고 속도의 cap 배를 못 넘는다
-const CRASH := {vn = 3.2, keep = 0.33, hold = 1.1, cap = 0.36, back = 7.0, cd = 1.2, bump = 0.45}
+const CRASH := {vn = 3.6, keep = 0.33, hold = 1.1, cap = 0.36, back = 7.0, cd = 1.2, bump = 0.45}
 ## 컴퓨터 선수가 큰 굽이를 도는 법: 드리프트 / 속도를 줄여서 / 벽에 박기
 const AI_BEND := {drift = 0.82, brake = 0.1, slow = 0.72}
 ## 뒤처졌을 때 따라잡는 길: 관문에 걸린 번개를 지나가면 그 자리에서 부스터가 터진다 (모아 둔 게이지는 그대로).
@@ -43,12 +44,13 @@ const CATCH_UP := {from = 8.0, full = 60.0, far = 150.0, over = 1.6, time = 2.0}
 
 # ───────── 경주 규칙 (브라우저판 CFG, SIZE, RIDE, GATE_AT) ─────────
 const MAX_PLAYERS := 8
-const DEFAULT_TOTAL := 4
+const DEFAULT_TOTAL := 6 # 2026-12-27 "공격할 기회가 잘 안 오는 것 같은": 4명 -> 6명
 ## 한 바퀴 안에서 변신 관문이 서는 자리 (m). 사용자 2026-12-25 "일단 3개로 하자"
 const GATE_AT := [240.0, 535.0, 1000.0]
 ## 출발 줄: 앞줄 넷은 브라우저판과 같은 자리, 다섯째부터는 back 만큼 뒷줄
 const GRID := {s0 = 4.0, stagger = 2.5, gap = 3.6, row = 4, back = 6.5} # 다섯 명부터는 앞줄 넷이 back 만큼 앞에 서고 뒷줄이 원래 자리에 선다
-const BOOST := {add = 7.0, time = 1.6} # 가속 발판 (add 는 PACE 를 곱해서 쓴다)
+## 가속 발판: 밟으면 부스터가 nitro 초 동안 그대로 터진다 (2026-12-27 "밟아도 부스트급으로 이동 속도가 증가하나"). kick = 그 자리에서 붙는 속도 (m/s), add 는 PACE 를 곱해서 쓴다
+const BOOST := {add = 7.0, time = 0.4, nitro = 1.1, kick = 7.0}
 const SURGE := {add = 4.0, time = 1.0} # 변신 직후
 const LAND_BURST := {add = 3.0, time = 1.0} # 사람이 통나무를 깨끗이 넘었을 때
 const POP_T := 0.4
@@ -57,14 +59,21 @@ const RAMP := {up = 5.5, per_speed = 0.2, min_speed = 7.0, height = 1.1}
 const OBSTACLE_STUN := 0.5
 const HERD := {every = [200.0, 280.0], cows = 7, speed = 6.5, rest = [1.0, 2.5], margin = 15.0, stun = 1.0, fling = 8.0, up = 5.0}
 const SHORTCUT := {count = 6, hw = 2.6, boost_t = 2.4, low_mk = 2.0, jump_y = 0.5}
-const FORK := {spots = [[676.0, 776.0]], wall = 0.5}
-## 공격: 몸 앞 reach m, 몸 옆으로 w0 (몸 앞) ~ w1 (끝) m 가 범위이고 바닥에 그대로 그린다 (Race.in_zone 하나로 판정과 그림을 같이 한다).
-## 누르는 순간 범위 안에 있던 상대는 때리는 순간까지 lock m 만큼 벗어나도 맞는다. 쫓아가지는 않는다.
-## cd / cd_hit = 빗나갔을 때 / 맞혔을 때 다시 쓸 수 있을 때까지, ai_wind = 컴퓨터 선수의 예고 시간 (사람은 FEEL.wind)
-const ATTACK := {reach = 6.0, w0 = 1.0, w1 = 2.2, lock = 2.0, stun = 0.7, fling = 6.0, up = 5.0, cd = 2.5, cd_hit = 4.5, ai_wind = 0.5}
+const FORK := {spots = [[676.0, 776.0]], wall = 0.5, signs = [-27.0, 3.0]} # signs = 갈라지는 곳에서 몇 m 에 표지판을 세우나
+## 공격 (2026-12-27 "타겟 표시 뜨면은 그 상태에서 공격하면은 그냥 자동으로 때리게"): 바닥 표시는 없다. 네모 표시가 뜬 상대 하나는 누르면 무조건 맞는다.
+## 범위는 몸 앞 reach m, 뒤 back m, 몸 옆으로 w0 (몸 앞) ~ w1 (끝) m (Race.in_zone). 컴퓨터 선수의 공격은 때리는 순간 lock m 넘게 벗어나 있으면 빗나가고, 뛰어서 피할 수도 있다.
+## wind / ai_wind = 사람과 컴퓨터의 예고 시간, cd / cd_hit / ai_cd = 다시 쓸 수 있을 때까지 (빗나감 / 맞힘 / 컴퓨터), rest = 컴퓨터가 방금 맞은 선수를 봐주는 시간,
+## hit_boost = 맞히면 부스터가 붙는 시간 (0 이면 꺼진다)
+const ATTACK := {reach = 16.0, back = 5.0, w0 = 3.0, w1 = 4.5, lock = 3.0, stun = 0.7, fling = 6.0, up = 5.0, wind = 0.14, ai_wind = 0.5, cd = 0.8, cd_hit = 2.2, ai_cd = 3.5, rest = 20.0, hit_boost = 0.8}
+## 컴퓨터 선수는 사람 근처에 모인다: 가장 가까운 사람과 d m 벌어지면 속도를 k 만큼 늦추거나 서두른다 (때릴 상대가 늘 가까이 있게)
+const PACK := {k = 0.06, d = 50.0}
 const FEEL := {stun_mul = 0.5, stun_min = 0.25, stun_max = 0.55, keep_v = 0.6, k_min = 0.7, k_max = 2.6, push_max = 16.0, up_max = 16.0, hit_stop = 0.09, wind = 0.3, dodge_t = 0.3, dodge_cd = 1.0, dodge_gain = 0.3, ai_dodge = 0.1, near_dist = 1.3, near_gain = 0.1, near_cd = 0.6}
-## 공격에 맞으면 날아가는 동안 앞으로 가지 않고, 맞은 자리보다 back m 뒤에 멈춘 채 내려온다
-const FLY := {back = 6.0, time = 1.65, per_stun = 0.6, t_min = 1.5, t_max = 2.2, height = 18.0, height_k = 4.0, out = 16.0, spin = 2.4, limp = 0.75, cam_back = 8.0, cam_up = 3.0, cam_look = 0.8}
+## 공격에 맞으면 그 자리에서 바로 위로 솟았다가 멈춘 채 내려온다 (2026-12-27 "대각선이 아니라 위로"). height + height_k x (덩치 차이) = 높이, hang = 꼭대기에 머무는 정도.
+## 카메라가 따라 올라간다: cam_rise = 몸 높이의 몇 배까지, cam_dist = [거리, 키마다 더], cam_over = 몸 가운데보다 얼마나 위
+const FLY := {back = 0.0, time = 1.8, per_stun = 0.6, t_min = 1.6, t_max = 2.3, height = 11.0, height_k = 2.0, out = 0.0, hang = 2.4, cam_rise = 0.97, cam_dist = [1.8, 1.3], cam_over = 1.1}
+## 날아가는 몸이 뼈 없이 뒤틀리는 모양 (2026-12-27 "뼈가 없는 것처럼 온몸이 막 뒤틀려가지고", How to Fish 의 죽는 장면). w = 두 물결의 빠르기, lag = 마디마다 늦는 정도,
+## limb / twist / leg / knee = 흔들리는 폭, spin = 뒤집히는 빠르기, squash = 솟고 떨어질 때 늘어나는 정도, splat = 땅에 닿아 납작해졌다 돌아오는 시간
+const FLAIL := {w = [13.5, 23.0], lag = 0.8, limb = 0.6, twist = 0.35, leg = 1.15, knee = 0.95, spin = 6.2, squash = 0.2, splat = 0.55}
 ## 카피바라는 맞힌 상대 위에 올라탄다. top = 올라앉는 높이
 const RIDE := {time = 2.5, slow = 0.45, hop = 6.5, ahead = 1.2, nitro = 1.0, top = {goose = 0.7, capybara = 0.6, human = 1.7, kangaroo = 1.65, giraffe = 3.1, rhino = 1.8, elephant = 3.2, trex = 3.5}}
 ## 크기 순서 (작은 것부터). 클수록 덜 뽑히고, 큰 쪽이 때리면 더 멀리 날아가고, shrug 칸 이상 큰 상대는 날아가지 않고 움찔한다: 속도가 shrug_keep 배가 되고 shrug_slow 초 동안 못 올라간다

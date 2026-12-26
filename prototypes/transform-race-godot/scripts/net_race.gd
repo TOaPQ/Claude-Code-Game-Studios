@@ -19,8 +19,10 @@ static var FIX_RATE := 14.0 # 어긋난 자리를 맞추는 빠르기 (1/초)
 const SNAP_S := 9.0 # 이보다 많이 어긋나면 바로 옮긴다 (m)
 const SNAP_U := 7.0
 const HIT_WAIT := 0.8 # 맞았다는 답을 기다리는 시간
-const HIT_SLACK_S := 5.0 # 맞은 쪽에서 볼 때 이보다 멀면 무효 (소식이 크게 늦은 경우)
+const HIT_SLACK_S := 5.0 # 컴퓨터 선수의 공격: 맞은 쪽에서 볼 때 이보다 멀면 무효 (소식이 크게 늦은 경우)
 const HIT_SLACK_U := 3.0
+const HIT_SLACK_HUMAN := 40.0 # 사람의 공격: 때린 화면에 네모 표시가 떠 있었으면 맞는다. 터무니없이 먼 것만 막는다
+const STRIKE_FAR := 25.0
 
 enum F {DRIFT = 1, TURBO = 2, NITRO = 4, FALL = 8, FLY = 16, RIDE = 32, RIDDEN = 64, FIN = 128, HEAD = 256, LAUNCHED = 512, TURN_R = 1024, SPIN_R = 2048, BUMP = 4096}
 
@@ -246,7 +248,7 @@ func predict(q: Dictionary, r: Racer, now: float) -> Dictionary:
 		o.rel = 0.0
 		if o.fly_t <= 0.0: # 받은 뒤에 이미 땅에 내렸다: 멈춘 데서 다시 붙는 중
 			var g := -float(o.fly_t)
-			o.v = r.F.accel * g
+			o.v = r.F.accel * Cfg.ACCEL * g
 			o.s += o.v * 0.5 * g
 			o.y = 0.0
 		return o
@@ -323,7 +325,7 @@ func follow(r: Racer, dt: float) -> void:
 	r.launched = bool(q.bits & F.LAUNCHED)
 	r.spin = 1.0 if q.bits & F.SPIN_R else -1.0
 	r.wind = maxf(0.0, q.wind - age)
-	r.wind_t0 = Cfg.FEEL.wind if r.human else Cfg.ATTACK.ai_wind
+	r.wind_t0 = Cfg.ATTACK.wind if r.human else Cfg.ATTACK.ai_wind
 	r.bump = maxf(0.0, r.bump - dt)
 	if r.wind > 0.0:
 		r.wind_form = r.form
@@ -344,7 +346,6 @@ func follow(r: Racer, dt: float) -> void:
 	else:
 		r.y = maxf(0.0, p.y + g.ey) if q.fall <= 0.0 else p.y + g.ey
 	if was_fly and r.fly.is_empty():
-		r.pop = Cfg.POP_T
 		r.land_fx()
 	r.ride = race.racers[q.ride] if q.ride >= 0 and q.ride < race.racers.size() and q.ride != r.id else null
 	if r.ride: # 올라탄 상대에게 붙여 그린다: 내 화면의 그 선수 자리가 기준
@@ -401,10 +402,20 @@ func _changed(r: Racer, a, q: Dictionary) -> void:
 		r.fly = q.fly
 		r.hit_fx()
 		r.fly = {}
-	if q.wind > 0.0 and a.wind <= 0.0:
-		r.wind_fx()
+		_strike_of(r)
 	if q.sk_t > 0.0 and a.sk_t <= 0.0:
+		r.atk_to = race.zone_target(r)
 		r.attack_fx()
+
+
+## 날아간 선수를 방금 때린 선수에게서 줄기를 그린다 (누가 때렸는지는 때린 두 사람의 화면만 안다: 나머지는 공격 동작 중인 가장 가까운 선수로 본다)
+func _strike_of(o: Racer) -> void:
+	var by: Racer = null
+	for x in race.racers:
+		if x != o and x.sk_t > 0.0 and absf(x.s - o.s) < STRIKE_FAR and (by == null or absf(x.s - o.s) < absf(by.s - o.s)):
+			by = x
+	if by:
+		race.strike(by, o)
 
 
 # ───────── 공격 ─────────
@@ -446,10 +457,12 @@ func on_msg(from: int, m: Array) -> void:
 			var off := Race.zone_gap(Cfg.form(m[6]), float(m[7]), float(m[8]), float(m[10]), o.F, then.x, then.y, Cfg.ATTACK.lock)
 			log.off_s.append(off.x)
 			log.off_u.append(off.y)
-			if off.x > HIT_SLACK_S or off.y > HIT_SLACK_U:
+			if (absf(then.x - float(m[7])) > HIT_SLACK_HUMAN) if by.human else (off.x > HIT_SLACK_S or off.y > HIT_SLACK_U):
 				log.hits_late += 1
 			else:
 				res = o.hit(m[3], m[4], m[5], by, m[6])
+				if res != "" and res != "dodge":
+					race.strike(by, o)
 				race.hit_result(by, o, res)
 			send_msg.call(from, ["hitres", m[1], m[2], res])
 		"hitres": # 내 공격의 결과

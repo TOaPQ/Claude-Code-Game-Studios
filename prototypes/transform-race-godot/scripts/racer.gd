@@ -11,6 +11,7 @@ var id := 0
 var name := "나"
 var color := 0xe5342b
 var human := true # 사람이 모는가
+var auto := false # 사람 자리지만 컴퓨터가 몬다 (시험용)
 var local := true # 이 화면에서 계산하는가
 var me := false # 카메라가 따라가는 선수인가
 var peer := 1 # 온라인에서 이 선수를 계산하는 사람의 번호
@@ -76,10 +77,11 @@ var v_keep := 0.0
 var spin := 0.0
 var launched := false
 var cd := 1.5 # 다음 공격까지
-var cd_max := 2.5
+var cd_max := 0.8
 var wind := 0.0 # 공격 예고 동작
 var wind_t0 := 0.3 # 예고 동작의 전체 길이
-var atk_lock: Array[Racer] = [] # 공격을 누른 순간 범위 안에 있던 상대
+var atk_to: Racer = null # 공격을 누른 순간 정한 상대
+var hit_t := -99.0 # 마지막으로 선수의 공격에 맞은 때
 var wind_form := ""
 var sk_t := 0.0 # 공격 동작
 var sk_form := ""
@@ -161,7 +163,7 @@ func reset() -> void:
 	drifting = false; turn_dir = 0.0; drift_c = 0.0; drift_in = 0.0; drift_bias_now = 0.0; drift_mix = 0.0
 	mark_t = 0.0; turbo_t = 0.0; turbo_amt = 0.0; wall_k = 1.0; wall_t = 0.0; scrape_until = 0.0
 	nitro = 0.0; nitro_t = 0.0; trail_t = 0.0; lean_f = 0.0; boost_t = 0.0; surge = 0.0; burst_t = 0.0; draft_t = 0.0; draft_out = 0.0; sling_t = 0.0; mud = false
-	nitro_max = 1.0; gq = 0.0; under = 0.0; crash_t = 0.0; crash_cd = 0.0; crashes = 0; bump = 0.0; cd_max = Cfg.ATTACK.cd; atk_lock.clear()
+	nitro_max = 1.0; gq = 0.0; under = 0.0; crash_t = 0.0; crash_cd = 0.0; crashes = 0; bump = 0.0; cd_max = Cfg.ATTACK.cd; atk_to = null; hit_t = -99.0
 	stun = 0.0; immune = 0.0; v_keep = 0.0; spin = 0.0; launched = false; cd = 1.5; wind = 0.0; wind_form = ""; sk_t = 0.0; sk_form = ""; aim = 0.0
 	dodge_t = 0.0; dodge_cd = 0.0; near_cd = 0.0; fly = {}; fly_u = 0.0; ride = null; ride_t = 0.0; ridden_t = 0.0
 	fall = 0.0; falls = 0; air_t = 0.0; air_ramp = false; pop = 0.0; cleared_log = false; last_obst = -1; next_gate = 0; fork_side = 0.0
@@ -169,7 +171,7 @@ func reset() -> void:
 	stats = {drifts = 0, turbos = 0, nitros = 0, scrape = 0.0, attacks = 0, landed = 0, hits = 0, crushed = 0, tripped = 0, boosts = 0, jumps = 0, cow_hits = 0, dodges = 0, shortcuts = 0, rides = 0, bolts = 0}
 	use_head = human
 	pace = 1.0 if human else race.rnd(0.97, 1.0)
-	ai = {} if human else Ai.fresh(self)
+	ai = Ai.fresh(self) if auto or not human else {}
 	set_form("human", true)
 	head = atan(Course.dcx(s))
 	face = head if use_head else 0.0
@@ -319,22 +321,16 @@ func try_jump() -> bool:
 
 
 ## 짧은 예고 동작 뒤에 때린다 (상대가 보고 피할 수 있다)
-func try_attack() -> bool:
+func try_attack(to: Racer = null) -> bool:
 	if cd > 0.0 or wind > 0.0 or stun > 0.0 or fall > 0.0 or finished or ride != null or race.state == "count":
 		return false
-	wind_t0 = Cfg.FEEL.wind if human else Cfg.ATTACK.ai_wind
+	wind_t0 = Cfg.ATTACK.wind if human else Cfg.ATTACK.ai_wind
 	wind = wind_t0
 	wind_form = form
-	atk_lock.clear()
-	for o in race.racers:
-		if o != self and o.hittable() and race.in_zone(self, o):
-			atk_lock.append(o)
-	wind_fx()
+	if to == null and me and race.shown != null and race.shown.hittable(): # 화면에 네모 표시가 뜬 바로 그 상대
+		to = race.shown
+	atk_to = to if to != null else race.zone_target(self)
 	return true
-
-
-func wind_fx() -> void:
-	fx.burst(world_pos() + Vector3(0, F.mk * 0.6, 0), 6, 0xffe14a, 5, 0.2, 0.3)
 
 
 ## 지금 때리면 맞는 상대인가
@@ -342,31 +338,39 @@ func hittable() -> bool:
 	return not (immune > 0.0 or not fly.is_empty() or fall > 0.0 or finished or ride != null)
 
 
-## 모습마다 동작만 다르고 판정은 같다: Race.in_zone() 의 사다리꼴 안
+## 모습마다 동작만 다르고 판정은 같다. 사람은 정해 둔 상대를 무조건 맞히고, 컴퓨터는 상대가 아직 범위 안에 있어야 맞힌다
 func do_attack() -> void:
 	if cd > 0.0 or stun > 0.0 or fall > 0.0 or finished:
 		return
 	var A := Cfg.ATTACK
 	var landed := false
-	for o in race.racers:
-		if o != self and race.in_zone(self, o, A.lock if o in atk_lock else 0.0):
-			var du := o.u - u
-			if race.attack_hit(self, o, A.stun, signf(du if du != 0.0 else race.rnd(-1, 1)) * A.fling, A.up):
-				landed = true
+	var o := atk_to
+	if human and (o == null or not o.hittable()):
+		o = race.zone_target(self)
+	attack_fx()
+	if o != null and (o.hittable() if human else race.in_zone(self, o, A.lock)):
+		race.strike(self, o)
+		var du := o.u - u
+		if race.attack_hit(self, o, A.stun, signf(du if du != 0.0 else race.rnd(-1, 1)) * A.fling, A.up):
+			landed = true
+			if A.hit_boost > 0.0 and form != "capybara": # 맞히면 짧게 치고 나간다
+				nitro_t = maxf(nitro_t, A.hit_boost)
+				nitro_max = nitro_t
+				if me:
+					race.fov_kick = 1.0
 	sk_t = Cfg.SKILL_T[form]
 	sk_form = form
-	cd_max = A.cd_hit if landed else A.cd
+	cd_max = (A.cd_hit if landed else A.cd) if human else A.ai_cd
 	cd = cd_max
 	stats.attacks += 1
-	attack_fx()
 
 
 func attack_fx() -> void:
 	atk_n += 1
-	var fs: float = s + F.len + Cfg.ATTACK.reach * 0.5
-	var p := Course.P(fs, u, Course.ground_h(fs, u) + 0.8)
-	fx.burst(p, 8, fx.dust_color, 6, 0.22, 0.35)
-	fx.glow_at(p, 0xffffff, 1.6 + F.half, 0.12)
+	if atk_to != null:
+		return
+	var fs: float = s + F.len + 1.5
+	fx.glow_at(Course.P(fs, u, Course.ground_h(fs, u) + 0.8), 0xffffff, 1.2 + F.half * 0.5, 0.1)
 
 
 ## 맞았다. by = 때린 선수 (소나 장애물이면 null), by_form = 때린 순간의 모습. 돌려주는 값: "" 안 맞음, "dodge" 피함, "shrug" 움찔, "ride" 카피바라가 올라탐, "fly" 날아감, "hit" 넘어짐
@@ -374,7 +378,8 @@ func hit(st: float, push: float, up: float, by: Racer, by_form: String = "") -> 
 	if immune > 0.0 or fall > 0.0 or finished or ride != null:
 		return ""
 	var E := Cfg.FEEL
-	if dodge_t > 0.0 or (by != null and not human and race.rnd() < E.ai_dodge): # 피했다: 잠깐 무적이고 부스터가 찬다
+	var sure := by != null and by.human # 사람이 네모 표시를 보고 누른 공격은 피할 수 없다. 컴퓨터 선수의 공격은 뛰어서 피할 수 있다
+	if not sure and (dodge_t > 0.0 or (by != null and not human and race.rnd() < E.ai_dodge)): # 피했다: 잠깐 무적이고 부스터가 찬다
 		dodge_t = 0.0
 		immune = 0.6
 		nitro = minf(1.0, nitro + E.dodge_gain)
@@ -401,6 +406,8 @@ func hit(st: float, push: float, up: float, by: Racer, by_form: String = "") -> 
 	wind = 0.0
 	spin = -1.0 if race.rnd() < 0.5 else 1.0
 	stats.hits += 1
+	if by != null:
+		hit_t = race.t
 	var out := "hit"
 	var size_d := Cfg.size_diff(by_form, form) if by != null else 0
 	if by != null and by_form == "capybara" and by.ride == null: # 카피바라: 날리지 않고 올라탄다
@@ -414,7 +421,7 @@ func hit(st: float, push: float, up: float, by: Racer, by_form: String = "") -> 
 		v *= Cfg.SIZE.shrug_keep
 		crash_t = Cfg.SIZE.shrug_slow
 		out = "shrug"
-	elif by != null: # 선수의 공격에 맞았다: 빙글빙글 돌며 코스 밖 하늘로 날아갔다가 맞은 자리보다 뒤에 멈춘 채 떨어진다
+	elif by != null: # 선수의 공격에 맞았다: 바로 위로 솟았다가 멈춘 채 떨어진다
 		fly = fly_plan(st, push if push != 0.0 else spin, k, size_d)
 		stun = fly.T
 		immune = fly.T + Cfg.IMMUNE
@@ -433,12 +440,12 @@ func fly_plan(st: float, push: float, k: float, size_d: int) -> Dictionary:
 	var Y := Cfg.FLY
 	var T: float = clampf(Y.time + st * Y.per_stun, Y.t_min, Y.t_max) * clampf(1.0 + Cfg.SIZE.fly_k * size_d, Cfg.SIZE.fly_min, Cfg.SIZE.fly_max)
 	var W := Course.half_w(s)
-	return {t = T, T = T, side = signf(push), H = Y.height + Y.height_k * minf(2.0, k), D = Y.out + W * 0.5, s0 = s, land = clampf(u, -W + 2.0, W - 2.0)}
+	return {t = T, T = T, side = signf(push), H = Y.height + Y.height_k * minf(2.0, k), D = Y.out, s0 = s, land = clampf(u, -W + 2.0, W - 2.0)}
 
 
 func hit_fx() -> void:
 	var p := world_pos() + Vector3(0, 1, 0)
-	fx.burst(p, 12, 0xfff2a0, 8, 0.28, 0.5)
+	fx.burst(p, 10, 0xfff2a0, 11, 0.13, 0.35, 1.0, null, "spark")
 	if not fly.is_empty():
 		fx.glow_at(p, 0xffffff, 5, 0.22)
 		fx.glow_at(p, 0xffd84a, 3.2, 0.3)
@@ -481,7 +488,7 @@ func step(dt: float, inp: Dictionary) -> void:
 	var fwd := 0.0
 	var steer := 0.0
 	if running and not finished:
-		if human:
+		if human and not auto:
 			fwd = _human(dt, inp)
 		else:
 			use_head = false
@@ -514,7 +521,7 @@ func step(dt: float, inp: Dictionary) -> void:
 			if boost_t > 0.0: add += Cfg.BOOST.add
 			if nitro_t > 0.0: add += Cfg.NITRO.boost
 			var mul: float = (turbo_amt if turbo_t > 0.0 else 0.0) + (R.draft if draft_t >= R.draft_need else 0.0) + (R.sling if sling_t > 0.0 else 0.0)
-			target = (top * pace + add * Cfg.PACE + top * mul) * (R.drift_v if drifting else 1.0) * wall_k * (Cfg.MUD_SLOW if mud else 1.0) * (Cfg.RIDE.slow if ridden_t > 0.0 else 1.0) * fwd
+			target = (top * pace * _pack_k() + add * Cfg.PACE + top * mul) * (R.drift_v if drifting else 1.0) * wall_k * (Cfg.MUD_SLOW if mud else 1.0) * (Cfg.RIDE.slow if ridden_t > 0.0 else 1.0) * fwd
 		else:
 			target = top * Cfg.THROTTLE.reverse_speed * fwd
 		if stun > 0.0:
@@ -535,7 +542,9 @@ func step(dt: float, inp: Dictionary) -> void:
 		else:
 			wall_k = minf(1.0, wall_k + R.wall_back * dt)
 		_draft_step(dt)
-	v += clampf(target - v, -40.0 * dt, F.accel * dt)
+	v += clampf(target - v, -40.0 * dt, F.accel * Cfg.ACCEL * (2.0 if nitro_t > 0.0 else 1.0) * dt)
+	if me and nitro_t <= 0.0 and stun <= 0.0 and not finished:
+		_wind_fx(dt)
 	if v_keep > 0.0: # 맞아도 멈추지 않고 속도만 깎인다
 		if stun > 0.0:
 			v = maxf(v, minf(v_keep, top))
@@ -543,10 +552,10 @@ func step(dt: float, inp: Dictionary) -> void:
 			v_keep = 0.0
 	if running: # 부스터 게이지
 		if nitro_t <= 0.0 and v > top * 0.6 and stun <= 0.0:
-			nitro = minf(1.0, nitro + dt / (Cfg.NITRO.fill_slow if human else Cfg.NITRO.fill) + (dt * R.draft_nitro if draft_t >= R.draft_need else 0.0))
+			nitro = minf(1.0, nitro + dt / (Cfg.NITRO.fill_slow if human and not auto else Cfg.NITRO.fill) + (dt * R.draft_nitro if draft_t >= R.draft_need else 0.0))
 		if nitro_t > 0.0:
 			_nitro_fx(dt)
-		if not human:
+		if auto or not human:
 			Ai.nitro(self, dt)
 	var prev_s := s
 	s = maxf(-30.0, s + v * (cos(head) if use_head else 1.0 / sqrt(1.0 + Course.dcx(s) * Course.dcx(s))) * dt)
@@ -659,7 +668,7 @@ func _ride_step(dt: float) -> bool:
 	return true
 
 
-## 맞고 날아가는 중: 조종할 수 없고, 포물선으로 떴다가 맞은 자리보다 뒤에 내려온다
+## 맞고 날아가는 중: 조종할 수 없고, 위로 솟았다가 내려온다
 func _fly_step(dt: float) -> void:
 	fly.t -= dt
 	s = fly_s(fly.s0, fly.t / fly.T)
@@ -676,7 +685,6 @@ func _fly_step(dt: float) -> void:
 		fly_u = 0.0
 		y = 0.0; vy = 0.0; u_vel = 0.0; stun = 0.0; v_keep = 0.0
 		immune = Cfg.IMMUNE
-		pop = Cfg.POP_T
 		land_fx()
 
 
@@ -687,14 +695,14 @@ static func fly_s(s0: float, left: float) -> float:
 
 ## 날아가는 동안의 높이와 옆으로 벗어난 거리 (fly.t 로 정해진다)
 func fly_pose() -> void:
-	var a := sin(PI * clampf(1.0 - fly.t / fly.T, 0.0, 1.0))
+	var a := 1.0 - pow(absf(2.0 * clampf(1.0 - fly.t / fly.T, 0.0, 1.0) - 1.0), Cfg.FLY.hang)
 	y = fly.H * a
 	fly_u = fly.side * fly.D * pow(maxf(a, 0.0), 0.8)
 
 
 func fly_dust(dt: float) -> void:
-	if fx.rand() < dt * 26.0:
-		fx.burst(world_pos(), 1, 0xffffff, 0.6, 0.3 + F.half * 0.25, 0.5, 0.2, null, "puff")
+	if 1.0 - fly.t / fly.T < 0.22 and fx.rand() < dt * 30.0:
+		fx.burst(world_pos() - Vector3(0, 1.2, 0), 1, 0xffffff, 0.6, 0.22 + F.half * 0.15, 0.35, 0.2, null, "puff")
 
 
 func land_fx() -> void:
@@ -893,11 +901,19 @@ func _pads(dt: float, prev_s: float) -> void:
 			"boost":
 				if inside and y < 0.4:
 					if boost_t <= 0.0:
-						if me:
-							sfx.pad()
+						v += Cfg.BOOST.kick
 						stats.boosts += 1
 						fx.burst(world_pos(), 10, World.COL.yellow, 6, 0.25, 0.5)
+						fx.burst(world_pos(), 6, fx.dust_color, 6, 0.26 * Fx.body_scale(F), 0.45, 0.25, null, "puff")
+						if me:
+							sfx.pad()
+							sfx.fire()
+							race.shake = maxf(race.shake, 0.4)
+							race.fov_kick = 1.0
 					boost_t = Cfg.BOOST.time
+					if nitro_t <= Cfg.BOOST.nitro:
+						nitro_t = Cfg.BOOST.nitro
+						nitro_max = nitro_t
 			"mud":
 				if inside and y < 0.15 and not F.crush and not F.mud_proof:
 					mud = true
@@ -1108,6 +1124,28 @@ func _nitro_fx(dt: float) -> void:
 		if fx.rand() < dt * 60.0:
 			var p := fx.behind(self, -fx.rand(10, 26), (-1.0 if fx.rand() < 0.5 else 1.0) * fx.rand(1.6, 5), gy + fx.rand(0.4, 3.2))
 			_streak(p, 0xdff4ff, 0.09, fx.rand(2.5, 5), 0.3)
+
+
+## 그냥 달릴 때도 빠르면 바람 줄기가 얇게 스친다
+func _wind_fx(dt: float) -> void:
+	var w := (v / top - 0.75) * 4.0
+	if w <= 0.0:
+		return
+	for i in 2:
+		if fx.rand() < dt * 24.0 * minf(1.4, w):
+			var p := fx.behind(self, -fx.rand(9, 24), (-1.0 if fx.rand() < 0.5 else 1.0) * fx.rand(2.4, 6), Course.ground_h(s, u) + fx.rand(0.3, 3.4))
+			_streak(p, 0xffffff, 0.065, fx.rand(1.6, 3.4), 0.24)
+
+
+## 컴퓨터 선수가 가장 가까운 사람에게 속도를 맞추는 배수
+func _pack_k() -> float:
+	if human:
+		return 1.0
+	var ref: Racer = null
+	for o in race.racers:
+		if o.human and not o.finished and (ref == null or absf(o.s - s) < absf(ref.s - s)):
+			ref = o
+	return 1.0 + clampf((ref.s - s) / Cfg.PACK.d, -1.0, 1.0) * Cfg.PACK.k if ref else 1.0
 
 
 ## 옆을 스쳐 지나가는 바람 줄기 하나

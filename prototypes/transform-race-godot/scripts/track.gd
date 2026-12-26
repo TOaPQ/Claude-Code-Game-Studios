@@ -331,6 +331,25 @@ func _put(mesh: Mesh, s: float, u: float, parent: Node = self, shadow: bool = tr
 	return mi
 
 
+## 갈림길 표지판: 빠른 길은 바위를 넘는 토끼, 느리고 안전한 길은 거북이 (트랙터의 속도 손잡이에 쓰는 그림)
+func _fork_sign(fast: bool, s: float, u: float) -> void:
+	var w := 4.4
+	var h := 3.58
+	var post := _put(_paint([[_bx(0.2, 3.4, 0.2, -1.35, 1.4, -0.12), COL.dark], [_bx(0.2, 3.4, 0.2, 1.35, 1.4, -0.12), COL.dark], [_bx(w, h, 0.16, 0, 1.5 + h / 2.0, -0.1), COL.dark]]), s, u)
+	var face := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(w, h)
+	face.mesh = quad
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_texture = preload("res://assets/ui/sign_fast.png") if fast else preload("res://assets/ui/sign_slow.png")
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	face.material_override = mat
+	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	face.position.y = 1.5 + h / 2.0
+	post.add_child(face)
+
+
 ## 바닥 화살표 (가속 발판과 지름길): 앞으로 뾰족한 막대 두 개씩
 static func _chevrons(z0: float, step: float, half: float, w: float, y: float, col: int) -> Array:
 	var out := []
@@ -358,13 +377,15 @@ func _build_view() -> void:
 				_put(_paint(parts), p.s, p.u, self, false)
 			"ramp":
 				_put(_ramp_mesh(p.hw, p.len), p.s, p.u)
-	# 갈림길 울타리와 안내판
+	# 갈림길 울타리와 표지판
 	var fence := _paint([[_bx(0.6, 2.4, 0.6, 0, 1.2, 0), COL.trunk], [_bx(0.3, 0.5, 2.7, 0, 2.0, 0), COL.yellow], [_bx(0.3, 0.5, 2.7, 0, 1.25, 0), 0xe5342b], [_bx(0.3, 0.5, 2.7, 0, 0.5, 0), COL.yellow]])
 	var s: float = fork.a
 	while s <= fork.b:
 		_put(fence, s, 0.0)
 		s += 2.6
-	_put(_paint([[_bx(0.3, 4.2, 0.3, 0, 2.1, 0), COL.dark]]), fork.a - 1.0, 0.0)
+	for at in Cfg.FORK.signs:
+		for sd in [-1.0, 1.0]:
+			_fork_sign(sd == fork.fast, fork.a + at, sd * (Course.half_w(fork.a + at) + 2.1))
 	# 소 떼 주의 표지판
 	var sign_mesh := _paint([[_bx(0.14, 2.6, 0.14, 0, 1.3, 0), COL.dark], [_bx(1.3, 1.3, 0.08, 0, 2.9, 0, Vector3(0, 0, PI / 4.0)), COL.yellow], [_bx(0.7, 0.36, 0.06, 0, 2.95, 0.06), COL.dark], [_bx(0.24, 0.24, 0.06, -0.4, 3.08, 0.06), COL.dark], [_bx(0.1, 0.3, 0.06, -0.22, 2.68, 0.06), COL.dark], [_bx(0.1, 0.3, 0.06, 0.24, 2.68, 0.06), COL.dark]])
 	for h in herds:

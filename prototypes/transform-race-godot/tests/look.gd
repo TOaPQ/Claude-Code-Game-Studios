@@ -1,7 +1,7 @@
 # PROTOTYPE - NOT FOR PRODUCTION
 # 장면 찍기: 게임을 그대로 띄워 정한 자리에 세우고 찍는다. 브라우저판 feelshot.js 와 같은 장면이라 두 판을 나란히 볼 수 있다.
 #   godot --path . --rendering-driver opengl3 --fixed-fps 60 res://tests/look.tscn -- --out=폴더 drift:human zone:rhino ...
-#   run 앞에 셋  drift 큰 굽이 드리프트  corner 굽이 앞  crash 벽에 박은 순간  zone 범위에 상대  zone0 빈 범위  zonecd 다시 차는 중  foe 상대가 나를 노림  bolt 관문의 번개  cam 카메라 거리
+#   run 앞에 셋  drift 큰 굽이 드리프트  corner 굽이 앞  crash 벽에 박은 순간  lock 네모 표시  strike 때린 순간  foe 상대가 나를 노림  fork 갈림길 표지판  fly30 맞은 뒤 30걸음째  bolt 관문의 번개  cam 카메라 거리
 extends Node
 
 const MAIN := preload("res://main.tscn")
@@ -51,15 +51,20 @@ func _place(p: Racer, s: float, u: float) -> void:
 	p.thr = 1.0
 	p.head = atan(Course.dcx(s))
 	p.face = p.head
-	p.next_gate = 0
-	while p.next_gate < game.track.gates.size() and game.track.gates[p.next_gate] <= s:
-		p.next_gate += 1
+	_aim_gate(p)
 	game._cam_init = false
 	game._cam_ang = p.head
 
 
+## 옮겨 놓은 자리 다음의 관문을 다음 관문으로 정한다 (안 그러면 지나온 관문을 한꺼번에 통과해 모습이 바뀐다)
+func _aim_gate(p: Racer) -> void:
+	p.next_gate = 0
+	while p.next_gate < game.track.gates.size() and game.track.gates[p.next_gate] <= p.s:
+		p.next_gate += 1
+
+
 func _shoot(scene: String, form: String) -> void:
-	game.total = 4
+	game.total = 6
 	game.start_solo(5)
 	var race: Race = game.race
 	race.state = "run"
@@ -86,7 +91,7 @@ func _shoot(scene: String, form: String) -> void:
 	match scene:
 		"run":
 			_place(p, L + 217.0, 1.5)
-			for i in 3:
+			for i in others.size():
 				others[i].s = p.s + 14.0 + i * 6.0
 				others[i].u = (i - 1) * 2.6
 				others[i].v = 20.0
@@ -105,22 +110,38 @@ func _shoot(scene: String, form: String) -> void:
 			each = func(i: int) -> void:
 				bot.keys.right = big[0].sg > 0.0 and i > 8
 				bot.keys.left = big[0].sg < 0.0 and i > 8
-		"zone", "zone0", "zonecd", "foe":
+		"lock", "strike", "foe":
 			_place(p, L + 217.0, 0.0)
-			for i in 3:
-				others[i].set_form(["human", "kangaroo", "rhino"][i], true)
-			p.cd = 1.7 if scene == "zonecd" else 0.0
-			p.cd_max = 2.5
-			n = 30
-			each = func(_i: int) -> void:
-				for i in 3:
-					var gap: float = 22.0 + i * 5.0 if i > 0 else p.F.len + (11.0 if scene == "zone0" or scene == "zonecd" else 3.6)
-					others[i].s = p.s + gap
-					others[i].u = 0.6 if i == 0 else (i - 1.5) * 5.0
-					others[i].v = p.v
-				if scene == "foe":
-					others[0].s = p.s - others[0].F.len - 3.0
-					others[0].cd = 0.0
+			var o: Racer = others[0]
+			o.set_form("trex" if scene == "foe" else "rhino", true)
+			n = 30 if scene == "lock" else 33
+			each = func(i: int) -> void:
+				if scene == "foe": # 옆 뒤에서 나를 노린다
+					o.s = p.s - 2.0
+					o.u = 3.5
+					o.cd = 0.0
+					o.wind = 0.25
+					o.wind_t0 = 0.5
+					o.wind_form = o.form
+					o.atk_to = p
+				elif i < 26:
+					o.s = p.s + p.F.len + 9.0
+					o.u = 2.2
+				o.v = p.v
+				if scene == "strike" and i == 22:
+					p.try_attack()
+		"fork":
+			_place(p, L + game.track.fork.a - 40.0, 0.0)
+			n = 12
+		"fly10", "fly30", "fly60", "fly100", "fly125", "fly132", "fly140": # 맞은 뒤 몇 걸음째
+			_place(p, L + 217.0, 0.0)
+			others[0].s = p.s - 4.0
+			others[0].u = -1.5
+			others[0].set_form("human", true)
+			n = 6 + int(scene.substr(3))
+			each = func(i: int) -> void:
+				if i == 5:
+					p.hit(Cfg.ATTACK.stun, Cfg.ATTACK.fling, Cfg.ATTACK.up, others[0])
 		"cam": # 곧은 길을 그대로 달릴 때의 카메라 거리 (camdist.js)
 			_place(p, L + 120.0, 0.0)
 			n = 150
@@ -132,8 +153,12 @@ func _shoot(scene: String, form: String) -> void:
 		"bolt":
 			_place(p, L + 200.0, 0.0)
 			n = 26
-			for i in 3:
+			for i in others.size():
 				others[i].s = p.s + 70.0 + i * 9.0
+	if scene in ["lock", "strike", "foe"]:
+		each.call(0)
+	for r in race.racers:
+		_aim_gate(r)
 	for i in n:
 		if each.is_valid():
 			each.call(i)

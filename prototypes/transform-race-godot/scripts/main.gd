@@ -107,6 +107,7 @@ func _ready() -> void:
 	race = Race.new(track, fx, sfx)
 	race.on_flash = flash
 	race.on_me_finish = _on_me_finish
+	race.on_strike = marks.strike
 	for i in Cfg.MAX_PLAYERS:
 		var v := RacerView.new(world)
 		add_child(v)
@@ -367,15 +368,15 @@ func _render(dt: float, inp: Dictionary) -> void:
 	var C := Cfg.CAM
 	var F := pl.F
 	var flying := not pl.fly.is_empty()
-	var yv := 0.0 if pl.fall > 0.0 else minf(pl.y, 3.0 if flying else 99.0) * 0.4
+	var yv := 0.0 if pl.fall > 0.0 else pl.y * (Cfg.FLY.cam_rise if flying else 0.4)
 	var sp := clampf((pl.v / pl.top - 0.4) / 0.85, 0.0, 1.0) # 그 모습의 최고 속도 대비 얼마나 빠른가
-	# 내가 날아가는 동안 카메라가 물러나서 떠가는 몸을 올려다본다
+	# 내가 날아가는 동안 카메라가 몸 가까이 붙어 함께 솟아오른다
 	var fw := pow(sin(PI * clampf(1.0 - pl.fly.t / pl.fly.T, 0.0, 1.0)), 0.6) if flying else 0.0
 	_fly_w = lerpf(_fly_w, fw, 1.0 - exp(-6.0 * dt))
 	_cam_back = lerpf(_cam_back, F.cam, 1.0 - exp(-3.0 * dt) if _cam_init else 1.0)
 	# 빠를수록 낮고 가깝게: 바닥이 더 빨리 흐른다
-	var cd: float = C.back + _cam_back * C.back_big - sp * 1.1 + _fly_w * Cfg.FLY.cam_back
-	var chh: float = C.up + _cam_back * C.up_big - sp * 0.45 + _fly_w * Cfg.FLY.cam_up
+	var cd: float = lerpf(C.back + _cam_back * C.back_big - sp * 1.45, Cfg.FLY.cam_dist[0] + F.mk * Cfg.FLY.cam_dist[1], _fly_w)
+	var chh: float = lerpf(C.up + _cam_back * C.up_big - sp * 0.45, F.mk * 0.5 + Cfg.FLY.cam_over, _fly_w)
 	# 카메라는 달리는 방향 뒤를 따라 돈다. 드리프트 중에는 굽은 쪽을 본다
 	var want_ang: float = (pl.head if pl.use_head else atan(Course.dcx(pl.s))) + pl.drift_mix * pl.turn_dir * Cfg.DRIFT_FEEL.cam_turn
 	_cam_ang = want_ang if not _cam_init else _cam_ang + wrapf(want_ang - _cam_ang, -PI, PI) * (1.0 - exp(-4.5 * dt))
@@ -402,7 +403,7 @@ func _render(dt: float, inp: Dictionary) -> void:
 	var la: float = C.look + _cam_back * 4.0
 	var look := Vector3(px + sa * la, gy + 1.1 + yv, -pl.s - ca * la)
 	if _fly_w > 0.01:
-		look = look.lerp(pl.world_pos(), _fly_w * Cfg.FLY.cam_look)
+		look = look.lerp(pl.world_pos() + Vector3(0, F.mk * 0.5, 0), _fly_w)
 	_cam_look = look if snap else _cam_look.lerp(look, 1.0 - exp(-9.0 * dt))
 	var cp := _cam_pos
 	race.thump *= exp(-11.0 * dt)
@@ -417,6 +418,8 @@ func _render(dt: float, inp: Dictionary) -> void:
 	var th := Course.theta(cp)
 	var dir := (_cam_look - cp).rotated(Vector3.UP, th)
 	cam.global_transform = Transform3D(Basis.looking_at(dir, Vector3.UP) * Basis(Vector3(0, 0, 1), _roll), Course.warp(cp))
+	if sp > 0.55 and not flying and race.state == "run": # 빠르면 화면이 잘게 떨린다
+		race.shake = maxf(race.shake, 0.045 * sp)
 	if (pl.turbo_t > 0.0 or pl.nitro_t > 0.0) and race.state == "run":
 		race.shake = maxf(race.shake, Cfg.NITRO.shake if pl.nitro_t > 0.0 else 0.06)
 	# 부스터: 터지는 순간 살짝 당겼다가 시야가 확 넓어진다
@@ -426,7 +429,7 @@ func _render(dt: float, inp: Dictionary) -> void:
 	cam.fov = lerpf(cam.fov, fov, 1.0 - exp(-(9.0 if pl.nitro_t > 0.0 else 5.0) * dt))
 	world.aim_sun(Course.theta(pl.world_pos()))
 	track.update_view(dt, pl.s, race.t, fx)
-	marks.update(dt, race, pl, cam.global_transform.basis, screen == "race")
+	marks.update(dt, race, pl, cam.global_transform, screen == "race")
 	fx.update(dt, cam.global_transform.basis)
 	var lines := 0.0
 	if pl.nitro_t > 0.0:
@@ -437,7 +440,7 @@ func _render(dt: float, inp: Dictionary) -> void:
 		lines = 0.85
 	elif pl.draft_t >= Cfg.RACE.draft_need:
 		lines = 0.6
-	_post_speed = lerpf(_post_speed, maxf(sp, lines) * (0.0 if screen == "menu" else 1.0), 1.0 - exp(-6.0 * dt))
+	_post_speed = lerpf(_post_speed, maxf(sp * 1.5, lines) * (0.0 if screen == "menu" else 1.0), 1.0 - exp(-6.0 * dt))
 	_post_t += dt
 	post_rect.visible = post_on
 	post_mat.set_shader_parameter("speed", _post_speed)

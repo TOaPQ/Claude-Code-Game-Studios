@@ -26,6 +26,7 @@ func _alone(form: String) -> Race:
 	var race := Race.headless()
 	race.setup([{name = "me", color = 0xffffff, human = true, me = true}], 3, true)
 	race.me.set_form(form, true)
+	race.me.s += Cfg.GRID.back # 브라우저판 시험은 여섯 명이 설 때의 앞줄에서 출발한다
 	return race
 
 

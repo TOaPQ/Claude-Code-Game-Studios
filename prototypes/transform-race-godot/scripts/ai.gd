@@ -152,17 +152,25 @@ static func _around(r: Racer, target: float, l: float, r2: float, lim: float) ->
 	return r2 if ok_r else target
 
 
-## 공격: 범위 안에 상대가 있으면 쓰되 절반 남짓은 넘긴다
+## 공격: 범위 안에 상대가 있으면 쓰되 절반 남짓은 넘긴다. 방금 맞은 선수는 한동안 봐준다
 static func _attack(r: Racer, dt: float) -> void:
 	r.ai.wait -= dt
 	if r.cd > 0.0 or r.ai.wait > 0.0:
 		return
-	if r.race.zone_target(r, -0.5) == null:
+	var to: Racer = null
+	var bd := INF
+	for o in r.race.racers:
+		if o != r and r.race.t - o.hit_t > Cfg.ATTACK.rest and o.hittable() and r.race.in_zone(r, o):
+			var d := Vector2(o.s - r.s, o.u - r.u).length()
+			if d < bd:
+				bd = d
+				to = o
+	if to == null:
 		return
 	if r.race.rnd() < Cfg.AI_SKIP:
 		r.ai.wait = 1.0
 	else:
-		r.try_attack()
+		r.try_attack(to)
 
 
 ## 큰 굽이마다 한 번 정한다: 드리프트로 돌기 / 속도를 줄여 돌기 / 벽에 박기. 조향을 고쳐 돌려준다.

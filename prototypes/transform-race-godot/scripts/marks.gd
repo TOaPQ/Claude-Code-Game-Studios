@@ -1,27 +1,20 @@
 # PROTOTYPE - NOT FOR PRODUCTION
-# 길 위에 떠 있는 표시. 브라우저판 layZone / drawZones / drawBolt 를 옮겼다.
-#   공격 범위   내 앞 바닥에 늘 보인다. 상대가 들어오면 주황으로 또렷해지고, 쓰고 나면 회색으로 몸 쪽에서부터 다시 차오른다 (2026-12-27 "어디까지 공격이 닿는지도 모르겠고").
-#               모양은 판정(Race.in_zone)과 같다. 상대의 범위는 나를 노릴 때만 빨갛게 보인다
-#   조준 표시   범위에 든 상대의 발밑 고리와 네 귀퉁이 표시. 내 몸에 가려도 보인다
+# 길 위에 떠 있는 표시. 브라우저판 drawZones / drawStrikes / drawBolt 를 옮겼다.
+#   네모 표시   지금 누르면 맞는 상대 하나에게만 뜬다 (2026-12-27 "타겟 표시 뜨면은 그 상태에서 공격하면은 그냥 자동으로 때리게"). 내 몸에 가려도 보인다.
+#               빨간 네모는 나를 노리는 상대가 있을 때 내 몸에 깜빡인다. 바닥에는 아무것도 그리지 않는다
+#   때린 줄기   때린 선수에게서 맞은 선수에게로 잠깐 뻗는다
 #   번개        1등이 아닐 때 다음 관문의 고리 안에 떠 있다. 뒤처질수록 크다
 class_name Marks
 extends Node3D
 
-const ROWS := 9
-const COLS := 5
-const FOES := 3
-const FOE_NEAR := 16.0
-const IDLE := 0xfff3cf
-const TARGET := 0xff7a1a
-const COOL := 0x8d93a8
+const TARGET := 0xffa51f
 const FOE := 0xff2a2a
+const STRIKE_T := 0.2
 
-var _mine: MeshInstance3D
-var _foes: Array[MeshInstance3D] = []
-var _ring: MeshInstance3D
-var _lock: MeshInstance3D
+var _lock: MeshInstance3D # 내가 때릴 상대
+var _warn: MeshInstance3D # 나를 노리는 상대가 있다
 var _bolt: MeshInstance3D
-var _tex: ImageTexture
+var _strikes: Array[Dictionary] = [] # {t, by, to: 맞은 자리, m: [노란 줄기, 흰 줄기]}
 var _lock_on: Racer = null
 var _lock_k := 0.0
 var _bolt_k := 0.0
@@ -29,69 +22,112 @@ var _t := 0.0
 
 
 func _ready() -> void:
-	_tex = _zone_tex()
-	_mine = _zone()
-	for i in FOES:
-		_foes.append(_zone())
-	var ring := PackedVector3Array()
-	for i in 28:
-		var a := Vector3(cos(TAU * i / 28.0), 0, sin(TAU * i / 28.0))
-		var b := Vector3(cos(TAU * (i + 1) / 28.0), 0, sin(TAU * (i + 1) / 28.0))
-		ring.append_array([a * 0.86, a * 1.06, b * 1.06, a * 0.86, b * 1.06, b * 0.86])
-	_ring = _mesh(Geo.mesh(ring), _mat(null, 4))
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
-	var lock_mat := _mat(_lock_tex(), 20)
-	lock_mat.no_depth_test = true
-	_lock = _mesh(quad, lock_mat)
+	var tex := _lock_tex()
+	var frames: Array[MeshInstance3D] = []
+	for color in [TARGET, FOE]:
+		var mat := _mat(tex, 20)
+		mat.no_depth_test = true
+		mat.albedo_color = Geo.srgb(color)
+		frames.append(_mesh(quad, mat))
+	_lock = frames[0]
+	_warn = frames[1]
 	var world: World = get_parent().get_node("World")
 	_bolt = _mesh(_bolt_mesh(), world.lit({tint = Geo.lin(0xffd21f), use_vcol = false, rough = 0.6, emit = Geo.lin(0xffa800) * 0.55}))
 	_bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
-func update(dt: float, race: Race, pl: Racer, cam: Basis, racing: bool) -> void:
+func update(dt: float, race: Race, pl: Racer, cam: Transform3D, racing: bool) -> void:
 	_t += dt
-	for m in [_mine, _ring, _lock] + _foes:
-		m.visible = false
+	_lock.visible = false
+	_warn.visible = false
 	var on := racing and not pl.finished
-	if on and pl.fly.is_empty() and pl.fall <= 0.0 and pl.ride == null:
-		_draw_mine(dt, race, pl, cam)
-	if on:
-		_draw_foes(race, pl)
+	var was := race.shown
+	race.shown = null
+	if on and race.state == "run" and pl.fly.is_empty() and pl.fall <= 0.0 and pl.ride == null:
+		_draw_locks(dt, race, pl, cam, was)
+	_draw_strikes(race)
 	_draw_bolt(dt, race, pl, on)
 
 
-func _draw_mine(dt: float, race: Race, pl: Racer, cam: Basis) -> void:
-	var cool := pl.cd > 0.0
-	var tg := race.zone_target(pl)
-	_lay(_mine, pl, clampf(1.0 - pl.cd / pl.cd_max, 0.03, 1.0) if cool else 1.0, COOL if cool else (TARGET if tg else IDLE), 0.45 if cool else (1.0 if tg else 0.62))
+func _draw_locks(dt: float, race: Race, pl: Racer, cam: Transform3D, was: Racer) -> void:
+	var tg: Racer = null
+	if pl.wind > 0.0 and pl.atk_to != null:
+		tg = pl.atk_to
+	elif pl.cd <= 0.0 and pl.stun <= 0.0:
+		tg = race.zone_target(pl, was)
+	race.shown = tg
 	if tg != _lock_on:
 		_lock_on = tg
 		_lock_k = 0.0
-	if tg == null:
+	if tg:
+		_lock_k = minf(1.0, _lock_k + 8.4 * dt) # 크게 나타나 상대에게 조여든다
+		_frame(_lock, tg, 1.7 - 0.7 * _lock_k + 0.04 * sin(_t * 12.0), cam)
+	if not pl.hittable():
 		return
-	var col := Color(Geo.srgb(0xb9bed0 if cool else 0xffa51f), 0.6 if cool else 1.0)
-	var q := maxf(tg.F.half * 1.5, tg.F.len) + 0.45 + 0.08 * sin(_t * 14.0)
-	_ring.transform = Transform3D(Basis.from_scale(Vector3(q, 1.0, q)), Course.warp(Course.P(tg.s, tg.u, Course.ground_h(tg.s, tg.u) + 0.14)))
-	(_ring.material_override as StandardMaterial3D).albedo_color = Color(col, 0.95)
-	_ring.visible = true
-	_lock_k = minf(1.0, _lock_k + 7.2 * dt) # 크게 나타나 상대에게 조여든다
-	var z: float = maxf(tg.F.mk, tg.F.half * 2.0) * 1.2 * (1.7 - 0.7 * _lock_k)
-	_lock.transform = Transform3D(cam.scaled_local(Vector3(z, z, 1.0)), Course.warp(tg.world_pos() + Vector3(0, tg.F.mk * 0.5, 0)))
-	(_lock.material_override as StandardMaterial3D).albedo_color = col
-	_lock.visible = true
-
-
-## 나를 겨누고 있거나 지금 때리면 닿는 상대의 범위
-func _draw_foes(race: Race, pl: Racer) -> void:
-	var n := 0
 	for o in race.racers:
-		if o == pl or n >= FOES or not o.fly.is_empty() or o.finished or o.stun > 0.0 or o.fall > 0.0 or o.ride or absf(o.s - pl.s) >= FOE_NEAR:
+		if o != pl and o.wind > 0.0 and (o.atk_to == pl if o.local else race.in_zone(o, pl)):
+			_frame(_warn, pl, 1.05 + 0.1 * sin(_t * 30.0), cam)
+			_warn.visible = int(_t * 12.0) % 3 > 0
+			return
+
+
+## 선수의 몸에 네모를 씌운다. 멀리 있는 작은 상대도 알아보게 화면에서 너무 작아지지 않는다
+func _frame(m: MeshInstance3D, o: Racer, k: float, cam: Transform3D) -> void:
+	var p := Course.warp(o.world_pos())
+	var z: float = maxf(maxf(o.F.mk * 1.2, o.F.half * 2.6), p.distance_to(cam.origin) * 0.13) * k
+	m.transform = Transform3D(cam.basis.scaled_local(Vector3(z, z, 1.0)), p + Vector3(0, o.F.mk * 0.5, 0))
+	m.visible = true
+
+
+## 때린 줄기를 하나 띄운다 (Race.on_strike)
+func strike(by: Racer, o: Racer) -> void:
+	var q: Dictionary = {}
+	for x in _strikes:
+		if x.by == null:
+			q = x
+		elif x.by == by and x.o == o:
+			return
+	if q.is_empty():
+		q = {m = []}
+		for c in [Color(Geo.srgb(0xffc21f), 0.85), Color(1, 1, 1, 0.95)]:
+			var cone := CylinderMesh.new()
+			cone.top_radius = 1.0
+			cone.bottom_radius = 0.18
+			cone.height = 1.0
+			cone.radial_segments = 6
+			cone.rings = 0
+			cone.cap_top = false
+			cone.cap_bottom = false
+			var mat := _mat(null, 8)
+			mat.albedo_color = c
+			q.m.append(_mesh(cone, mat))
+		_strikes.append(q)
+	q.merge({t = _t, by = by, o = o, to = o.world_pos() + Vector3(0, o.F.mk * 0.5, 0)}, true)
+
+
+## 때린 쪽에서 맞은 쪽으로 굵어지며 뻗고, 뒤쪽 끝이 곧바로 따라붙어 사라진다
+func _draw_strikes(race: Race) -> void:
+	for q in _strikes:
+		if q.by == null:
 			continue
-		var aiming := o.wind > 0.0
-		if aiming or (o.local and o.cd <= 0.0 and pl.hittable() and race.in_zone(o, pl)):
-			_lay(_foes[n], o, 1.0, FOE, 0.95 if aiming else 0.4)
-			n += 1
+		var k: float = (_t - q.t) / STRIKE_T
+		if k >= 1.0 or q.by not in race.racers:
+			q.by = null
+			q.o = null
+			for m in q.m:
+				m.visible = false
+			continue
+		var a := Course.warp(q.by.world_pos() + Vector3(0, q.by.F.mk * 0.55, 0))
+		var d := Course.warp(q.to) - a
+		var L := maxf(d.length(), 0.01)
+		var from := 0.12 + 0.8 * k * k
+		var turn := Basis(Quaternion(Vector3.UP, d / L)) if absf(d.y / L) < 0.999 else Basis.IDENTITY
+		for i in 2:
+			var w := (0.16 if i else 0.3) * (1.0 - 0.7 * k)
+			q.m[i].transform = Transform3D(turn.scaled_local(Vector3(w, L * (1.0 - from), w)), a + d * (from + 1.0) * 0.5)
+			q.m[i].visible = true
 
 
 func _draw_bolt(dt: float, race: Race, pl: Racer, on: bool) -> void:
@@ -103,41 +139,6 @@ func _draw_bolt(dt: float, race: Race, pl: Racer, on: bool) -> void:
 		var s: float = gates[pl.next_gate]
 		var q := 0.9 + _bolt_k * 1.25
 		_bolt.transform = Course.warp_xform(Course.P(s, 0.0, Course.ground_h(s, 0.0) + 1.7 + q + sin(_t * 3.0) * 0.15), -atan(Course.dcx(s)) + sin(_t * 2.2) * 0.5, 0.0, 0.0, Vector3.ONE * q)
-
-
-## 범위 모양을 땅에 깐다. k = 몸에서부터 얼마나 뻗었나 (0..1)
-func _lay(m: MeshInstance3D, r: Racer, k: float, color: int, alpha: float) -> void:
-	var A := Cfg.ATTACK
-	var h := r.head if r.use_head else atan(Course.dcx(r.s))
-	var c := cos(h)
-	var n := sin(h)
-	var x0 := Course.cx(r.s) + r.u
-	var L: float = r.F.len + A.reach
-	var v := PackedVector3Array()
-	var uv := PackedVector2Array()
-	var ix := PackedInt32Array()
-	for i in ROWS:
-		var al := lerpf(r.F.len * 0.55, L, i / (ROWS - 1.0) * k)
-		var w: float = r.F.half + lerpf(A.w0, A.w1, al / L)
-		for j in COLS:
-			var sd := lerpf(-w, w, j / (COLS - 1.0))
-			var s := r.s + al * c - sd * n
-			var x := x0 + al * n + sd * c
-			v.append(Course.warp(Vector3(x, Course.ground_h(s, x - Course.cx(s)) + 0.1, -s)))
-			uv.append(Vector2(j / (COLS - 1.0), 1.0 - i / (ROWS - 1.0)))
-			if i < ROWS - 1 and j < COLS - 1:
-				var a := i * COLS + j
-				ix.append_array([a, a + COLS, a + 1, a + 1, a + COLS, a + COLS + 1])
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_TEX_UV] = uv
-	arr[Mesh.ARRAY_INDEX] = ix
-	var am := m.mesh as ArrayMesh
-	am.clear_surfaces()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	(m.material_override as StandardMaterial3D).albedo_color = Color(Geo.srgb(color), alpha)
-	m.visible = true
 
 
 # ───────── 만들기 ─────────
@@ -153,10 +154,6 @@ func _mesh(mesh: Mesh, mat: Material) -> MeshInstance3D:
 	return m
 
 
-func _zone() -> MeshInstance3D:
-	return _mesh(ArrayMesh.new(), _mat(_tex, 3))
-
-
 func _mat(tex: Texture2D, priority: int) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -166,26 +163,6 @@ func _mat(tex: Texture2D, priority: int) -> StandardMaterial3D:
 	m.albedo_texture = tex
 	m.render_priority = priority
 	return m
-
-
-## 위쪽(먼 쪽) 두 귀가 둥근 판: 멀수록 진하고 흰 테두리가 있다
-func _zone_tex() -> ImageTexture:
-	var img := Image.create(128, 256, true, Image.FORMAT_RGBA8)
-	for y in 256:
-		for x in 128:
-			var ex := minf(x + 0.5, 127.5 - x) - 9.0 # 왼쪽이나 오른쪽 테두리에서 안쪽으로
-			var ey := y + 0.5 - 9.0
-			var d := minf(ex, ey)
-			if ex > 0.0 and ey > 0.0 and ex < 51.0 and ey < 51.0: # 귀퉁이는 두 테두리를 잇는 이차 곡선
-				var qx := sqrt(ex / 51.0)
-				var qy := sqrt(ey / 51.0)
-				d = (qx + qy - 1.0) * 51.0 / Vector2(0.5 / qx, 0.5 / qy).length()
-			var g := y / 256.0
-			var a := lerpf(0.78, 0.5, g * 2.0) if g < 0.5 else lerpf(0.5, 0.2, g * 2.0 - 1.0)
-			a = lerpf(0.0, a, clampf(d + 0.5, 0.0, 1.0))
-			img.set_pixel(x, y, Color(1, 1, 1, lerpf(a, 1.0, clampf(8.0 - absf(d), 0.0, 1.0))))
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
 
 
 ## 네 귀퉁이 표시: 흰 ㄱ 자에 짙은 테두리

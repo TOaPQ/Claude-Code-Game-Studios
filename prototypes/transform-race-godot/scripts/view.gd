@@ -13,6 +13,10 @@ var _world: World
 var _rigs := {}
 var _last_pos := Vector3.ZERO
 var _posed := false
+var _was_fly := false
+var _splat := 0.0 # 땅에 떨어져 납작해진 몸이 돌아오는 남은 시간
+var _tum_t := 0.0 # 구르기 시작한 뒤로 지난 시간
+var _tum_0 := 0.0 # 처음 넘어진 길이
 var _feet: PackedInt32Array # 다리마다 지금까지 디딘 횟수
 
 
@@ -85,7 +89,7 @@ func pose(dt: float, t: float) -> void:
 	_posed = true
 	var run := clampf((absf(r.v) if r.use_head else Vector2(r.v, r.lat_v).length()) / 8.0, 0.0, 1.0)
 	var flying := not r.fly.is_empty()
-	var tumbling := r.stun > 0.0 or r.fall > 0.0
+	var tumbling := not flying and (r.stun > 0.0 or r.fall > 0.0 or (r.launched and r.y > 0.2))
 	var in_air := r.y > 0.05
 	var slide := smoothstep(0.0, 1.0, r.drift_mix) if not flying and not tumbling else 0.0 # 다리를 뻗은 정도
 	var skid := rig.skid(slide, r.turn_dir if r.turn_dir != 0.0 else 1.0)
@@ -108,39 +112,80 @@ func pose(dt: float, t: float) -> void:
 		tilt = Vector2(rot.x, rot.z)
 		rot = Vector3.ZERO
 	var side := r.spin if r.spin != 0.0 else 1.0
-	var e := 0.0
-	if flying: # 힘이 빠져 뒤로 젖혀진 채 천천히 뒤집힌다
+	var e := 0.0 # 뒤틀리기 시작한 뒤로 지난 시간
+	var loose := 0.0 # 온몸의 힘이 풀린 정도
+	var L := Cfg.FLAIL
+	_splat = maxf(0.0, (L.splat if _was_fly and not flying else _splat) - dt)
+	_was_fly = flying
+	if flying: # 뼈가 없는 것처럼 뒤틀리며 이리저리 뒤집힌다
 		e = r.fly.T - r.fly.t
-		rot.x += -1.25 * minf(1.0, e * 5.0) + Cfg.FLY.spin * e * 0.35 * side
-		rot.z += Cfg.FLY.spin * e * side + 0.25 * sin(e * 5.0)
-	elif r.launched and r.y > 0.2:
-		rot.x += t * 13.0 * side
-		rot.z += t * 7.0
+		loose = minf(1.0, e * 8.0)
+		var q: float = r.id * 1.7 + r.stats.hits * 2.3
+		rot = Vector3(side * (L.spin * e + sin(e * 6.1 + q)), 2.2 * e + 0.9 * sin(e * 5.2 + q), 2.9 * e * side + 1.1 * sin(e * 8.3 + q * 2.0)) * loose
 	elif tumbling:
-		var heavy: bool = F.mass >= 20.0
-		rot.x += (r.fall if r.fall > 0.0 else r.stun) * (0.5 if heavy else 9.0) * side
-		pos.y += 0.3 if heavy else 0.5
+		_tum_t += dt
+		if _tum_0 <= 0.0:
+			_tum_0 = maxf(r.stun, 0.1)
+		if F.mass >= 20.0 and r.fall <= 0.0: # 큰 동물은 휘청거리기만 한다
+			rot.x += r.stun * 0.5 * side
+			pos.y += 0.15
+		elif r.fall > 0.0:
+			e = _tum_t
+			loose = 1.0
+			rot = Vector3(-7.0 * _tum_t, rot.y, 3.0 * _tum_t)
+		else: # 장애물에 걸리면 앞으로 한 바퀴 굴러서 다시 선다
+			var k := clampf(1.0 - r.stun / _tum_0 if r.local else _tum_t / 0.45, 0.0, 1.0)
+			e = _tum_t
+			loose = 0.85 * minf(1.0, sin(PI * k) * 1.6)
+			rot = Vector3(-TAU * smoothstep(0.0, 1.0, k), rot.y, 0.5 * side * sin(PI * k))
+	if not tumbling:
+		_tum_t = 0.0
+		_tum_0 = 0.0
+	if loose > 0.0 or flying: # 발이 아니라 몸 가운데를 축으로 돌린다
+		var mid := Vector3(0, F.mk * 0.5, 0)
+		pos = mid - Basis.from_euler(rot, EULER_ORDER_XYZ) * mid
 	if not far:
 		rig.animate(sp, dt, run, t, tilt, r.drift_mix > 0.2 and not flying)
 		r.gait_c = rig.steps()
 		var winding := r.wind > 0.0 and r.wind_form == r.form
 		var q: float = 1.0 - r.sk_t / Cfg.SKILL_T[r.form] if r.sk_t > 0.0 and r.sk_form == r.form else -1.0
 		rig.skill(minf(1.0, r.y / 0.5) if in_air and r.stun <= 0.0 else 0.0, 1.0 - r.wind / r.wind_t0 if winding else 0.0, clampf(q, -1.0, 1.0), r.aim)
-		if flying:
-			rig.limp(e)
+		if loose > 0.01:
+			rig.flail(e, loose, r.id)
 		rig.apply()
 		if dt > 0.0:
 			_footfall()
-	rot.y = rig.off_yaw
+	rot.y += rig.off_yaw
 	rig.transform = Transform3D(Basis.from_euler(rot, EULER_ORDER_XYZ), pos + rig.off_pos)
 	var k := 1.0 + 0.55 * sin(r.pop / Cfg.POP_T * PI) if r.pop > 0.0 else 1.0
 	if r.wind > 0.0:
 		k *= 1.0 + 0.22 * sin((1.0 - r.wind / r.wind_t0) * PI)
-	scale = Vector3.ONE * k
+	var tall := 1.0
+	if flying: # 솟고 떨어질 때 길게 늘어난다
+		var fast := absf(1.0 - 2.0 * clampf(1.0 - r.fly.t / r.fly.T, 0.0, 1.0))
+		tall = 1.0 + L.squash * (fast * fast * 1.2 + 0.35 * sin(e * 23.0))
+	elif _splat > 0.0: # 떨어지면 납작해졌다가 튕겨 돌아온다
+		var q: float = 1.0 - _splat / L.splat
+		tall = 1.0 - 0.55 * exp(-4.5 * q) * cos(q * 13.0)
+	var size := Vector3(k / sqrt(tall), k * tall, k / sqrt(tall))
+	scale = size
+	if not far and r.fall <= 0.0 and r.ride == null and (((flying or tumbling) and r.y < F.mk + F.len) or slide >= 0.02 or _splat > 0.0):
+		_unbury(wp, yaw, size)
 	# 무적인 동안 깜빡인다
 	visible = not (r.immune > 0.0 and r.ride == null and r.ridden_t <= 0.0 and r.fall <= 0.0 and int(r.immune * 14.0) % 2 == 0 and r.stun <= 0.0)
+	marker.visible = r.me and not flying
 	if marker.visible:
 		marker.position.y = F.mk + 0.25 + sin(t * 5.0) * 0.06
+
+
+## 구르거나 미끄러지거나 납작해진 몸이 땅속으로 들어간 만큼 들어 올린다
+func _unbury(wp: Vector3, yaw: float, size: Vector3) -> void:
+	var g0 := Course.ground_h(r.s, r.u)
+	var gs := (Course.ground_h(r.s + 0.8, r.u) - Course.ground_h(r.s - 0.8, r.u)) / 1.6
+	var gu := (Course.ground_h(r.s, r.u + 0.8) - Course.ground_h(r.s, r.u - 0.8)) / 1.6
+	var d := rig.sink_depth(Transform3D(Basis(Vector3.UP, -yaw).scaled_local(size), Vector3.ZERO) * rig.transform, g0 - wp.y, gs, gu)
+	if d > 0.0:
+		rig.position.y += d / size.y
 
 
 ## 발이 닿는 순간: 큰 동물은 발밑에서 흙이 튀고, 내가 큰 동물이면 카메라가 쿵쿵 내려앉는다

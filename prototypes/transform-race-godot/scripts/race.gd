@@ -25,6 +25,8 @@ var fov_kick := 0.0
 var hit_stop := 0.0
 var on_flash := Callable()
 var on_me_finish := Callable()
+var on_strike := Callable() # (때린 선수, 맞은 선수)
+var shown: Racer = null # 화면에 네모 표시가 떠 있는 상대 (Marks 가 정한다)
 
 
 func _init(tr: Track, effects: Fx, sound: Sfx) -> void:
@@ -54,6 +56,7 @@ func setup(roster: Array, seed_value: int, plain: bool = false) -> void:
 		r.name = q.name
 		r.color = q.color
 		r.human = q.get("human", false)
+		r.auto = q.get("auto", false)
 		r.local = q.get("local", true)
 		r.me = q.get("me", false)
 		r.peer = q.get("peer", 1)
@@ -178,9 +181,9 @@ func pick_form(r: Racer) -> String:
 
 # ───────── 때리고 부딪히기 ─────────
 
-## r 의 공격 범위 안에 o 가 있는가. 바닥에 그리는 모양과 같은 사다리꼴이고, 머리 방향을 따라 돈다. pad m 만큼 넉넉하게 본다
+## r 의 공격 범위 안에 o 가 있는가. 사다리꼴이고, 머리 방향을 따라 돈다. pad m 만큼 넉넉하게 본다
 func in_zone(r: Racer, o: Racer, pad: float = 0.0) -> bool:
-	return zone_gap(r.F, r.s, r.u, r.head if r.use_head else atan(Course.dcx(r.s)), o.F, o.s, o.u, pad) == Vector2.ZERO and absf(o.y - r.y) < 2.6
+	return zone_gap(r.F, r.s, r.u, r.head if r.use_head else atan(Course.dcx(r.s)), o.F, o.s, o.u, pad) == Vector2.ZERO and absf(o.y - r.y) < 5.0
 
 
 ## 범위에서 벗어난 거리 (앞뒤, 옆). 안에 있으면 둘 다 0
@@ -191,17 +194,17 @@ static func zone_gap(F: Dictionary, s: float, u: float, head: float, Fo: Diction
 	var along := ds * cos(head) + dx * sin(head)
 	var side := absf(dx * cos(head) - ds * sin(head))
 	var L: float = F.len + A.reach
-	return Vector2(maxf(0.0, maxf(-0.2 - pad * 0.3 - along, along - (L + Fo.len * 0.7 + pad))),
+	return Vector2(maxf(0.0, maxf(-A.back - pad * 0.3 - along, along - (L + Fo.len * 0.7 + pad))),
 		maxf(0.0, side - (F.half + lerpf(A.w0, A.w1, clampf(along / L, 0.0, 1.0)) + Fo.half + pad * 0.4)))
 
 
-## 지금 때리면 맞을 상대 가운데 가장 가까운 선수. pad 는 in_zone 과 같다
-func zone_target(r: Racer, pad: float = 0.0) -> Racer:
+## 지금 때리면 맞을 상대: 가장 가까운 선수, 앞쪽 먼저. 이미 잡은 상대(keep)는 쉽게 바꾸지 않는다
+func zone_target(r: Racer, keep: Racer = null) -> Racer:
 	var best: Racer = null
 	var bd := INF
 	for o in racers:
-		if o != r and o.hittable() and in_zone(r, o, pad):
-			var d := Vector2(o.s - r.s, o.u - r.u).length()
+		if o != r and o.hittable() and in_zone(r, o):
+			var d := Vector2(o.s - r.s, o.u - r.u).length() + (4.0 if o.s < r.s else 0.0) - (3.0 if o == keep else 0.0)
 			if d < bd:
 				bd = d
 				best = o
@@ -217,6 +220,12 @@ func catch_gain(r: Racer) -> float:
 	if d < C.from:
 		return 0.0
 	return lerpf(0.25, 1.0, (d - C.from) / (C.full - C.from)) if d <= C.full else lerpf(1.0, C.over, clampf((d - C.full) / (C.far - C.full), 0.0, 1.0))
+
+
+## 때린 쪽에서 맞은 쪽으로 뻗는 줄기를 그린다 (Marks)
+func strike(by: Racer, o: Racer) -> void:
+	if on_strike.is_valid():
+		on_strike.call(by, o)
 
 
 ## by 의 공격이 by 의 화면에서 o 에게 닿았다. o 를 계산하는 쪽이 맞았는지 피했는지 정한다. 맞은 것으로 보이면 true

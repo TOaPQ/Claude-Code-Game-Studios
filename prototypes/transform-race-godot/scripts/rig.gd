@@ -60,7 +60,7 @@ var _st := 0.0 # 앞발을 들고 일어선 정도 (코끼리)
 var _root_h := 0.0 # 몸통 뼈의 높이
 var _t := 0.0
 var _skid := {} # 드리프트로 다리를 뻗은 정도 {k, dir, at = 다리마다 발을 짚는 자리 (옆, 앞뒤), drop = 몸이 내려오는 거리}
-var _loose: Array = [] # 다리가 아닌 뼈 [번호, 뿌리에서의 깊이]: 날아갈 때 축 늘어진다
+var _loose: Array = [] # 다리가 아닌 뼈 [번호, 뿌리에서의 깊이, 줄기, 흔들리는 폭]: 날아갈 때 뼈가 없는 것처럼 뒤틀린다
 ## 공격 동작이 모델 전체를 옮기는 만큼 (자리, 좌우 회전)
 var off_pos := Vector3.ZERO
 var off_yaw := 0.0
@@ -142,24 +142,43 @@ func _setup(form_key: String, world: World, accent: int) -> void:
 			at.add_child(mi)
 
 
+## 다리가 아닌 뼈마다 깊이와 줄기 번호를 적는다: 목이나 꼬리처럼 갈라지지 않고 이어진 뼈는 한 줄기다. 줄기가 길면 마디마다 조금씩만 휜다
 func _find_loose() -> void:
 	var used := {0: true}
 	for L in _legs:
-		for k in ["root", "mid", "foot"]:
+		for k in ["root", "mid", "foot", "toe"]:
 			if L[k] >= 0:
 				used[L[k]] = true
 	var back := {}
 	for i in _bone.size():
 		back[_bone[i]] = i
+	var chain := {}
+	var count := {}
+	var made := 0
 	for i in _bone.size():
 		if used.has(i):
 			continue
+		var up := skel.get_bone_parent(_bone[i])
+		var kids := 9
+		if up >= 0:
+			kids = 0
+			for c in skel.get_bone_children(up):
+				if not used.has(back[c]):
+					kids += 1
+		var c := made
+		if up >= 0 and kids == 1 and chain.has(back[up]):
+			c = chain[back[up]]
+		else:
+			made += 1
+		chain[i] = c
+		count[c] = count.get(c, 0) + 1
 		var d := 0
-		var b := skel.get_bone_parent(_bone[i])
-		while b >= 0:
+		while up >= 0:
 			d += 1
-			b = skel.get_bone_parent(b)
-		_loose.append([i, d])
+			up = skel.get_bone_parent(up)
+		_loose.append([i, d, c])
+	for q in _loose:
+		q.append(clampf(3.0 / count[q[2]], 0.5, 1.0))
 
 
 func set_accent(color: int) -> void:
@@ -227,7 +246,7 @@ static func _len(a: Vector3, b: Vector3) -> float:
 ## sp = 모델이 바라보는 쪽으로 실제로 나아간 속도(m/s), run = 0..1 달리는 정도, t = 시간
 ## lean = 조향과 드리프트로 몸이 기우는 각 (x 앞뒤, y 좌우). 모델째 기울이면 안쪽 발이 땅에 묻히므로 몸통 뼈만 기울이고 다리를 다시 푼다
 ## frozen = 걸음을 멈춘 채 둔다 (드리프트)
-## 이어서 skill() 이나 limp() 로 자세를 얹고, 마지막에 apply() 를 부른다
+## 이어서 skill() 이나 flail() 로 자세를 얹고, 마지막에 apply() 를 부른다
 func animate(sp: float, dt: float, run: float, t: float, lean := Vector2.ZERO, frozen := false) -> void:
 	if frozen: # 드리프트 중에는 걷지 않는다: 다리를 뻗은 채 미끄러진다
 		_hz = 0.0
@@ -529,30 +548,87 @@ func skill(air: float, wind: float, q: float, aim: float) -> void:
 			_sink(-0.4 * Bi)
 
 
-## 맞고 날아가는 동안: 팔다리와 목, 꼬리가 힘이 빠져 제각각 덜렁거린다. e = 뜬 뒤로 지난 시간
-func limp(e: float) -> void:
-	var m: float = Cfg.FLY.limp
+## 맞고 날아가거나 구르는 동안: 뼈가 없는 것처럼 온몸이 뿌리에서 끝으로 물결치며 뒤틀린다. e = 뜬 뒤로 지난 시간, k = 힘이 풀린 정도 0..1, ph0 = 선수마다 다른 박자
+func flail(e: float, k: float, ph0: float) -> void:
+	var F := Cfg.FLAIL
+	for q in _loose:
+		var b: int = q[0]
+		var d: float = q[1]
+		var c: float = q[2]
+		var a: float = k * F.limb * q[3]
+		_q.erase(b)
+		_e[b] = Vector3(a * _whip(e, d, c * 1.9 + ph0), k * F.twist * q[3] * _whip(e, d, c * 3.1 + 2.0), a * _whip(e, d, c * 2.3 + 4.0 + ph0))
 	for i in _legs.size():
 		var L: Dictionary = _legs[i]
-		var w := sin(e * 6.5 + i * 1.9)
-		_e[L.root].x = m * (0.55 + 0.45 * w) * (1.0 if i % 2 else -1.0) * 0.8 + m * 0.3
-		_e[L.root].z = m * 0.35 * sin(e * 5.0 + i)
+		var ph := i * 2.2 + ph0
 		var toed: bool = L.toe >= 0
-		_e[L.mid].x = L.r1 - (L.rc if toed else L.r2) - (1.0 if toed else L.bend) * m * (0.7 + 0.35 * sin(e * 8.0 + i * 2.6))
+		_to(L.root, 0, 0.25 + F.leg * _whip(e, 0.0, ph), k)
+		_to(L.root, 2, 0.6 * F.leg * _whip(e, 0.0, ph + 1.7) + 0.35 * (signf(L.R.x) if L.R.x != 0.0 else 1.0), k)
+		_to(L.mid, 0, L.r1 - (L.rc if toed else L.r2) - (1.0 if toed else L.bend) * F.knee * (0.75 + _whip(e, 1.4, ph)), k)
 		if toed:
-			_e[L.foot].x = 0.4 * m
-			_e[L.toe].x = -0.5 * m
+			_to(L.foot, 0, 0.4 + 0.6 * _whip(e, 2.6, ph), k)
+			_to(L.toe, 0, -0.5 + 0.7 * _whip(e, 3.6, ph), k)
 		elif L.foot >= 0:
-			_e[L.foot].x = -0.4 * m
-	var a := m * 0.3 * minf(1.0, e * 4.0)
-	for i in _loose.size():
-		var b: int = _loose[i][0]
-		var d: int = _loose[i][1]
-		if _q.has(b): # 팔꿈치와 날개는 사원수로 돌고 있었다: 지금 각에서 이어 간다
-			_e[b] = Basis(_q[b]).get_euler(EULER_ORDER_XYZ)
-			_q.erase(b)
-		_e[b].x = a * (0.5 + 0.5 * sin(e * 6.0 - d * 0.7 + i))
-		_e[b].z = a * sin(e * 4.6 - d * 0.6 + i * 1.7)
+			_to(L.foot, 0, -0.35 + 0.8 * _whip(e, 2.6, ph), k)
+
+
+## 뿌리에서 d 마디 떨어진 뼈의 흔들림: 두 물결이 끝으로 갈수록 늦게 따라온다
+static func _whip(e: float, d: float, ph: float) -> float:
+	var F := Cfg.FLAIL
+	return 0.62 * sin(F.w[0] * e - F.lag * d + ph) + 0.5 * sin(F.w[1] * e - F.lag * 1.35 * d + ph * 2.7)
+
+
+## 땅에 가장 깊이 들어간 깊이 (m). 살갗 점 300개를 지금 자세로 움직여 잰다. apply() 뒤에 부른다.
+## to_road = 모델 좌표 -> 선수 발밑이 원점인 길 좌표, g0 = 발밑 땅 높이, gs / gu = 땅의 기울기 (앞으로, 옆으로 1 m 마다)
+func sink_depth(to_road: Transform3D, g0: float, gs: float, gu: float) -> float:
+	if not _skins.has(form):
+		_skins[form] = _pick_skin()
+	var S: Dictionary = _skins[form]
+	var m: Array[Transform3D] = []
+	for b in _bone:
+		m.append(to_road * skel.get_bone_global_pose(b))
+	var at: PackedInt32Array = S.at
+	var bone: PackedInt32Array = S.bone
+	var off: PackedVector3Array = S.off
+	var w: PackedFloat32Array = S.w
+	var out := -INF
+	for i in at.size() - 1:
+		var p := Vector3.ZERO
+		for j in range(at[i], at[i + 1]):
+			p += m[bone[j]] * off[j] * w[j]
+		out = maxf(out, g0 - p.z * gs + p.x * gu - p.y)
+	return out
+
+
+## 땅속으로 들어갔는지 볼 살갗 점: 고르게 뽑은 260개와 사방으로 가장 튀어나온 40개. 점마다 [뼈, 그 뼈에서 잰 자리, 무게]
+static var _skins := {}
+func _pick_skin() -> Dictionary:
+	var arr := mesh_inst.mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var bs: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var ws: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var per := bs.size() / vs.size()
+	var pick := {}
+	for v in range(0, vs.size(), maxi(1, vs.size() / 260)):
+		pick[v] = true
+	for j in 40:
+		var y := 1.0 - 2.0 * (j + 0.5) / 40.0
+		var dir := Vector3(sqrt(1.0 - y * y) * cos(j * 2.4), y, sqrt(1.0 - y * y) * sin(j * 2.4))
+		var best := 0
+		for v in vs.size():
+			if vs[v].dot(dir) > vs[best].dot(dir):
+				best = v
+		pick[best] = true
+	var S := {at = PackedInt32Array([0]), bone = PackedInt32Array(), off = PackedVector3Array(), w = PackedFloat32Array()}
+	for v in pick:
+		for k in per:
+			var w := ws[v * per + k]
+			if w > 0.01:
+				S.bone.append(bs[v * per + k])
+				S.off.append(vs[v] - _o[bs[v * per + k]])
+				S.w.append(w)
+		S.at.append(S.bone.size())
+	return S
 
 
 ## 거위 날개: 접었던 날개를 비틀어 눕히고 옆으로 펴서 fl 만큼 든다

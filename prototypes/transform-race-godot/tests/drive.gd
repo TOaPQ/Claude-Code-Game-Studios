@@ -60,7 +60,7 @@ func _corners(form: String, way: String) -> void:
 		var dd := 1e9
 		for k in Course.corners: # 다음 (또는 지금 도는) 큰 굽이
 			var d: float = k.a - m if m < k.b else 1e9
-			if k.R <= 40.0 and d < dd:
+			if k.R < Course.DRIFT_R and d < dd:
 				dd = d
 				c = k
 		var tu := 0.0
@@ -69,7 +69,8 @@ func _corners(form: String, way: String) -> void:
 				tu = -c.sg * room * minf(1.0, 40.0 / maxf(1.0, dd))
 			else:
 				tu = (c.sg if m < (c.a + c.b) / 2.0 else -c.sg) * room
-		var err: float = atan(Course.dcx(p.s + q[0])) + clampf((tu - p.u) * 0.06, -q[2], q[2]) - p.head
+		var err: float = Course.road_a(p.s + q[0]) + clampf((tu - p.u) * 0.06, -q[2], q[2]) - p.head
+		err = wrapf(err, -PI, PI)
 		var i := {up = true, down = false, left = err < -0.02, right = err > 0.02, drift = false, boost = false, skill = false, attack = false, look = false}
 		if way == "drift" and not c.is_empty() and c.deg > 40.0 and m > c.a - 5.0 and m < c.b - 3.0:
 			var inn: bool = p.u * c.sg < 1.5 or not p.drifting

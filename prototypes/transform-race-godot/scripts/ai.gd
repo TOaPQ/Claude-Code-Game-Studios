@@ -179,7 +179,7 @@ static func corner(r: Racer, dt: float, steer: float) -> float:
 	var R := Cfg.RACE
 	var a := r.ai
 	var c := Course.corner_at(r.s + r.v * 0.25)
-	if not c.is_empty() and (c.deg < 40.0 or c.R >= 40.0):
+	if not c.is_empty() and (c.deg < 40.0 or c.R >= Course.DRIFT_R):
 		c = {}
 	if not c.is_empty() and (a.bend.is_empty() or a.bend.a != c.a):
 		var B := Cfg.AI_BEND

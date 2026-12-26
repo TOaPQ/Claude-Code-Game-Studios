@@ -321,42 +321,43 @@ func _draw_mini_road() -> void:
 	var a := cam_ang
 	var sa := sin(a)
 	var ca := cos(a)
-	var px := Course.cx(pl.s) + pl.u
+	var here := Course.P(pl.s, pl.u, 0.0)
 	var sc: float = (MINI.size * 0.5) / MINI.range
 	var o := Vector2(MINI.size * 0.5, MINI.size * MINI.back)
-	var rr0 := Course.RING_R
 	var m := func(s: float, u: float) -> Vector2:
-		var an := TAU * (s - pl.s) / Course.LAP
-		var rr := rr0 + Course.cx(s) + u
-		var dx := rr * cos(an) - rr0 - px
-		var dz := -rr * sin(an)
-		return Vector2(o.x + (dx * ca + dz * sa) * sc, o.y - (dx * sa - dz * ca) * sc) * k
-	var s0 := maxf(-515.0, pl.s - 150.0)
-	var s1 := minf(Course.LENGTH + 60.0, pl.s + 190.0)
-	var left := PackedVector2Array()
-	var right := PackedVector2Array()
-	var s := s0
+		var p := Course.P(s, u, 0.0) - here
+		return Vector2(o.x + (p.x * ca + p.z * sa) * sc, o.y - (p.x * sa - p.z * ca) * sc) * k
+	var s0 := pl.s - Course.LAP / 2.0
+	var s1 := pl.s + Course.LAP / 2.0
+	# 길: 지도에 걸리는 토막만 (옆을 지나는 다른 길도 보인다). 토막마다 [왼쪽 줄, 오른쪽 줄]
+	var runs: Array = []
+	var on := false
+	var s := ceilf(s0 / 5.0) * 5.0
 	while s <= s1:
-		var hw := Course.half_w(s)
-		left.append(m.call(s, -hw))
-		right.append(m.call(s, hw))
+		var see := Course.P(s, 0.0, 0.0).distance_to(here) < MINI.range * 2.0
+		if see:
+			if not on:
+				runs.append([PackedVector2Array(), PackedVector2Array()])
+			var hw := Course.half_w(s)
+			runs[-1][0].append(m.call(s, -hw))
+			runs[-1][1].append(m.call(s, hw))
+		on = see
 		s += 5.0
 	var cream := Color("fff7e6")
-	for i in left.size() - 1:
-		_mini_road.draw_colored_polygon(PackedVector2Array([left[i], left[i + 1], right[i + 1], right[i]]), cream)
 	var edge := Color(43.0 / 255.0, 36.0 / 255.0, 51.0 / 255.0, 0.75)
-	var loop := left.duplicate()
-	for i in range(right.size() - 1, -1, -1):
-		loop.append(right[i])
-	loop.append(left[0])
-	_mini_road.draw_polyline(loop, edge, 2.5 * k, true)
+	for run in runs:
+		if run[0].size() < 2:
+			continue
+		for i in run[0].size() - 1:
+			_mini_road.draw_colored_polygon(PackedVector2Array([run[0][i], run[0][i + 1], run[1][i + 1], run[1][i]]), cream)
+		for side in run:
+			_mini_road.draw_polyline(side, edge, 2.5 * k, true)
 	# 갈림길: 가운데 벽
 	if not race.track.gates.is_empty():
 		var fk: Dictionary = race.track.fork
-		var B := floorf(pl.s / Course.LAP) * Course.LAP
 		var wall := PackedVector2Array()
-		s = B + fk.a
-		while s <= B + fk.b:
+		s = fk.a
+		while s <= fk.b:
 			wall.append(m.call(s, 0.0))
 			s += 5.0
 		_mini_road.draw_polyline(wall, edge, 2.0 * k, true)
@@ -370,7 +371,7 @@ func _draw_mini_road() -> void:
 			_mini_road.draw_circle(at, 10.5 * k, INK, true, -1.0, true)
 			_mini_road.draw_circle(at, 7.5 * k, Geo.srgb(r.color), true, -1.0, true)
 	# 나: 달리는 쪽을 가리키는 화살촉
-	_mini_road.draw_set_transform(o * k, (pl.head if pl.use_head else atan(Course.dcx(pl.s))) - a, Vector2(k, k))
+	_mini_road.draw_set_transform(o * k, (pl.head if pl.use_head else Course.road_a(pl.s)) - a, Vector2(k, k))
 	var arrow := PackedVector2Array([Vector2(0, -18), Vector2(13, 13), Vector2(0, 6), Vector2(-13, 13)])
 	_mini_road.draw_colored_polygon(PackedVector2Array([arrow[0], arrow[1], arrow[2]]), Geo.srgb(pl.color))
 	_mini_road.draw_colored_polygon(PackedVector2Array([arrow[0], arrow[2], arrow[3]]), Geo.srgb(pl.color))

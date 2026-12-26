@@ -14,7 +14,7 @@ func input(r: Racer, dt: float) -> Dictionary:
 	i.boost = Course.ridge(r.s + 15.0) < 0.3
 	# 큰 굽이는 안쪽 키를 누른 채 드리프트로 돈다: 너무 파고들면 손을 떼고, 벽에 가까우면 바깥 키
 	var c := Course.corner_at(r.s, 5.0)
-	if not c.is_empty() and c.R < 40.0 and Course.lap_s(r.s) < c.b - 3.0 and (r.drifting or r.v > 0.6 * r.top):
+	if not c.is_empty() and c.R < Course.DRIFT_R and Course.lap_s(r.s) < c.b - 3.0 and (r.drifting or r.v > 0.6 * r.top):
 		var in_u: float = r.u * c.sg
 		var inn := in_u < 1.5 or not r.drifting
 		var out := in_u > 4.0 and r.drifting
@@ -22,7 +22,7 @@ func input(r: Racer, dt: float) -> Dictionary:
 		i.right = inn if c.sg > 0.0 else out
 		i.left = inn if c.sg < 0.0 else out
 		return i
-	var err := wrapf(atan(Course.dcx(r.s + 9.0)) + clampf((want_u - r.u) * 0.08, -0.35, 0.35) - r.head, -PI, PI)
+	var err := wrapf(Course.road_a(r.s + 9.0) + clampf((want_u - r.u) * 0.08, -0.35, 0.35) - r.head, -PI, PI)
 	i.right = err > 0.03
 	i.left = err < -0.03
 	return i

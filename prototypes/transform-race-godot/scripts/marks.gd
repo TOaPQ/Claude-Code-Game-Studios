@@ -75,7 +75,7 @@ func _draw_locks(dt: float, race: Race, pl: Racer, cam: Transform3D, was: Racer)
 
 ## 선수의 몸에 네모를 씌운다. 멀리 있는 작은 상대도 알아보게 화면에서 너무 작아지지 않는다
 func _frame(m: MeshInstance3D, o: Racer, k: float, cam: Transform3D) -> void:
-	var p := Course.warp(o.world_pos())
+	var p := o.world_pos()
 	var z: float = maxf(maxf(o.F.mk * 1.2, o.F.half * 2.6), p.distance_to(cam.origin) * 0.13) * k
 	m.transform = Transform3D(cam.basis.scaled_local(Vector3(z, z, 1.0)), p + Vector3(0, o.F.mk * 0.5, 0))
 	m.visible = true
@@ -119,8 +119,8 @@ func _draw_strikes(race: Race) -> void:
 			for m in q.m:
 				m.visible = false
 			continue
-		var a := Course.warp(q.by.world_pos() + Vector3(0, q.by.F.mk * 0.55, 0))
-		var d := Course.warp(q.to) - a
+		var a: Vector3 = q.by.world_pos() + Vector3(0, q.by.F.mk * 0.55, 0)
+		var d: Vector3 = q.to - a
 		var L := maxf(d.length(), 0.01)
 		var from := 0.12 + 0.8 * k * k
 		var turn := Basis(Quaternion(Vector3.UP, d / L)) if absf(d.y / L) < 0.999 else Basis.IDENTITY
@@ -138,7 +138,7 @@ func _draw_bolt(dt: float, race: Race, pl: Racer, on: bool) -> void:
 	if _bolt.visible:
 		var s: float = gates[pl.next_gate]
 		var q := 0.9 + _bolt_k * 1.25
-		_bolt.transform = Course.warp_xform(Course.P(s, 0.0, Course.ground_h(s, 0.0) + 1.7 + q + sin(_t * 3.0) * 0.15), -atan(Course.dcx(s)) + sin(_t * 2.2) * 0.5, 0.0, 0.0, Vector3.ONE * q)
+		_bolt.transform = Course.place(Course.P(s, 0.0, Course.ground_h(s, 0.0) + 1.7 + q + sin(_t * 3.0) * 0.15), -Course.road_a(s) + sin(_t * 2.2) * 0.5, 0.0, 0.0, Vector3.ONE * q)
 
 
 # ───────── 만들기 ─────────

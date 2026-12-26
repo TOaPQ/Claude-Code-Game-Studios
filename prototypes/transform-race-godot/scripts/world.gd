@@ -1,6 +1,6 @@
 # PROTOTYPE - NOT FOR PRODUCTION
 # 숲길 맵을 만든다: 지형, 나무와 바위, 풀, 말뚝, 코너 표지판, 하늘, 해.
-# 브라우저판 main.js 의 "지형"과 "소나무, 바위, 풀" 부분을 숫자와 색 그대로 옮겼고, 처음부터 고리 위에 놓는다.
+# 브라우저판 main.js 의 "지형"과 "소나무, 바위, 풀" 부분을 숫자와 색, 난수 순서까지 그대로 옮겨서 나무 하나하나가 같은 자리에 선다.
 class_name World
 extends Node3D
 
@@ -22,6 +22,7 @@ var _rock_tris: PackedVector3Array
 
 
 func _ready() -> void:
+	Course.prepare_land()
 	_build_sky_and_light()
 	_build_terrain()
 	_build_scenery()
@@ -72,10 +73,11 @@ func _build_sky_and_light() -> void:
 	sun.shadow_normal_bias = 1.0
 	sun.shadow_blur = 0.6
 	add_child(sun)
-	aim_sun(0.0)
+	sun.look_at_from_position(SUN_DIR.normalized() * 100.0, Vector3.ZERO, Vector3.UP)
 
-	# 구름: 하늘에 붙은 장식이라 깊이를 쓰지 않는다
-	var wr := Geo.Rng.new(7)
+
+## 구름 열여섯 점. 브라우저판과 같은 자리에 놓이도록 풍경에 쓴 난수를 이어서 쓴다
+func _build_clouds(wr: Geo.Rng) -> void:
 	var cm := StandardMaterial3D.new()
 	cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	cm.albedo_color = Color(1, 1, 1, 1)
@@ -83,24 +85,18 @@ func _build_sky_and_light() -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = Geo.mesh(_rock())
-	mm.instance_count = 22
-	for i in 22:
-		var a := wr.range(0.0, TAU)
-		var r := wr.range(260.0, 850.0)
-		var p := Vector3(-Course.RING_R + cos(a) * r, wr.range(150.0, 230.0), sin(a) * r)
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, wr.range(0.0, TAU)) * Basis.from_scale(Vector3(wr.range(40, 90), wr.range(10, 18), wr.range(25, 50))), p))
+	mm.instance_count = 16
+	for i in 16:
+		var a := wr.range(0.0, 6.28)
+		var r := wr.range(150.0, 620.0)
+		var p := Vector3(Course.middle.x + cos(a) * r, wr.range(150.0, 230.0), Course.middle.z + sin(a) * r)
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(wr.range(40, 90), wr.range(10, 18), wr.range(25, 50))), p))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.material_override = cm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.custom_aabb = AABB(Vector3(-2000, -100, -2000), Vector3(4000, 600, 4000))
 	add_child(mi)
-
-
-## 해는 달리는 선수를 따라 고리를 돈다: 브라우저판처럼 어디서나 그림자가 길에 대해 같은 쪽으로 떨어진다
-func aim_sun(theta: float) -> void:
-	var d := SUN_DIR.normalized().rotated(Vector3.UP, theta)
-	sun.look_at_from_position(d * 100.0, Vector3.ZERO, Vector3.UP)
 
 
 func _rock() -> PackedVector3Array:
@@ -114,19 +110,23 @@ func _rock() -> PackedVector3Array:
 
 
 func _build_terrain() -> void:
-	var us: Array[float] = [-120, -85, -62, -46, -35, -27, -21, -17, -14, -12, -10.8, -10.2, -9.6, -9, -8.4, -7.8, -7.2, -6.5, -4.8, -3.2, -1.85, -1.35, -0.6, 0]
+	# 좌우 칸: 길 안은 바퀴 자국과 가운데 닳은 띠가 들어갈 칸, 길가는 톱니처럼 보이지 않게 0.6 m 칸, 멀수록 넓게
+	var us: Array[float] = [-262, -210, -160, -125, -103, -87, -74, -63, -54, -46, -39.5, -34, -29.5, -21, -17, -14, -12, -10.8, -10.2, -9.6, -9, -8.4, -7.8, -7.2, -6.5, -4.8, -3.2, -1.85, -1.35, -0.6, 0]
 	for i in range(us.size() - 2, -1, -1):
 		us.append(-us[i])
 	var ds := 4.0
 	var rows := int(Course.LAP / ds)
-	# 꼭짓점 격자: [곧은 좌표의 점, u]
-	var grid: Array = []
+	var wide := us.size()
+	# 꼭짓점 격자: 이웃한 길이 더 가까워지는 데서 멈춘다 (side_lim)
+	var su := PackedVector2Array()
 	for r in rows + 1:
-		var s := r * ds
-		var row: Array = []
 		for u in us:
-			row.append(Vector3(Course.cx(s) + u, Course.ground_h(s, u), -s))
-		grid.append(row)
+			var lim := Course.side_lim(r * ds, u)
+			su.append(Vector2(r * ds, clampf(u, -lim, lim)))
+	var hs := Course.heights(su)
+	var at := PackedVector3Array()
+	for i in su.size():
+		at.append(Course.P(su[i].x, su[i].y, hs[i]))
 	var tris := PackedVector3Array()
 	var cols := PackedColorArray()
 	var nrm := PackedVector3Array()
@@ -134,67 +134,82 @@ func _build_terrain() -> void:
 	var c_wear := Geo.lin(COL.wear)
 	var c_dirt := Geo.lin(COL.dirt)
 	var c_soil := Geo.lin(COL.soil)
-	var c_rock := Geo.lin(COL.rock)
-	var c_rockd := Geo.lin(COL.rockD)
 	var c_ga := Geo.lin(COL.grassA)
 	var c_gb := Geo.lin(COL.grassB)
 	var c_gc := Geo.lin(COL.grassC)
-	var add_tri := func(a: Vector3, ua: float, b: Vector3, ub: float, d: Vector3, ud: float) -> void:
-		if Course.RING_R + minf(a.x, minf(b.x, d.x)) < 4.0:
-			return # 고리 한가운데는 비워 둔다 (브라우저판도 그리지 않는다)
+	var add_tri := func(ia: int, ib: int, id: int) -> void:
+		var a := at[ia]
+		var b := at[ib]
+		var d := at[id]
 		var nn := (b - a).cross(d - a).normalized()
-		var s := -(a.z + b.z + d.z) / 3.0
-		var u := (ua + ub + ud) / 3.0
+		var s := (su[ia].x + su[ib].x + su[id].x) / 3.0
+		var u := (su[ia].y + su[ib].y + su[id].y) / 3.0
 		var au := absf(u)
 		var w := Course.half_w(s)
-		var rg := Course.ridge(s)
 		var ls := Course.lap_s(s)
-		var road := au < w + 1.4
+		var cn := Course.canyon(s)
+		var z := Course.zone(s)
+		var road := au < w + 1.4 # 길과 길섶은 법선을 위로 고정해서 조각마다 빛이 달라지지 않게 한다
 		var c: Color
 		if au < w - 0.2:
 			var q := floorf(ls / ds)
 			if au > w - 0.8:
-				c = c_rut
+				c = c_rut # 가장자리 짙은 줄
 			elif au < 0.6:
-				c = c_wear
+				c = c_wear # 가운데 닳은 밝은 띠
 			elif au > 1.35 and au < 1.85 and int(q + (1.0 if u > 0.0 else 0.0)) % 3 != 0:
-				c = c_rut
+				c = c_rut # 바퀴 자국: 8 m 긋고 4 m 쉰다
 			else:
 				c = c_dirt
-			c = c * (0.98 + 0.04 * Course.hash2(q, roundf(u * 3.0)))
+			c = c.lerp(z.road, z.road_k) * (0.98 + 0.04 * Course.hash2(q, roundf(u * 3.0)))
 		elif road:
-			c = c_soil * (0.97 + 0.06 * Course.hash2(floorf(ls / ds), 7.0))
-		elif nn.y < 0.8 and (rg > 0.25 or Course.canyon(s) > 0.25):
-			c = (c_soil if au < w + 2.6 else c_rock).lerp(c_rockd, Course.n2w(ls * 0.3, u * 0.5, Course.LAP * 0.3) * 0.6)
-		else:
-			var p := Course.n2w(ls * 0.05, u * 0.05, Course.LAP * 0.05, 9.0)
+			c = c_soil.lerp(z.ground * 0.82, z.k * 0.8) * (0.97 + 0.06 * Course.hash2(floorf(ls / ds), 7.0))
+		elif (nn.y < 0.8 and (Course.ridge(s) > 0.25 or cn > 0.25)) or (cn > 0.12 and au < w + 9.0):
+			c = (z.rock_a as Color).lerp(z.rock_b, Course.n2w(ls * 0.3, u * 0.5, Course.LAP * 0.3) * 0.6)
+		else: # 풀밭: 가까이는 밝게, 멀수록 짙게, 넓은 얼룩만 약하게. 구간의 땅 색은 길에서 멀어지며 사라진다
+			var p := Course.n2((a.x + b.x + d.x) / 60.0 + 50.0, (a.z + b.z + d.z) / 60.0 + 50.0)
 			var far := clampf((au - w) / 32.0, 0.0, 1.0)
 			c = c_ga.lerp(c_gc, far).lerp(c_gb, 0.35 * (1.0 - far) * p) * (0.94 + 0.12 * p)
+			var f: float = (1.0 - Course.sm((au - w - 12.0 - 22.0 * p) / 34.0)) * z.k
+			if f > 0.0:
+				c = c.lerp(z.ground, f) * (0.96 + 0.08 * p)
 		c.a = 1.0
-		var wa := Course.warp(a)
-		var wb := Course.warp(b)
-		var wd := Course.warp(d)
-		var wn := Vector3.UP if road else (wb - wa).cross(wd - wa).normalized()
-		tris.append_array([wa, wb, wd])
+		var n := Vector3.UP if road else nn
+		tris.append_array([a, b, d])
 		cols.append_array([c, c, c])
-		nrm.append_array([wn, wn, wn])
+		nrm.append_array([n, n, n])
 	for r in rows:
-		for i in us.size() - 1:
-			var a: Vector3 = grid[r][i]
-			var b: Vector3 = grid[r][i + 1]
-			var d: Vector3 = grid[r + 1][i]
-			var e: Vector3 = grid[r + 1][i + 1]
+		for i in wide - 1:
+			var q := us[i + 1] if us[i] < 0.0 else us[i] # 길에 가까운 쪽
+			var side := q if q != 0.0 else 1.0
+			if absf(q) >= Course.side_lim(r * ds, side) and absf(q) >= Course.side_lim((r + 1) * ds, side):
+				continue
+			var a := r * wide + i
+			var b := a + 1
+			var d := a + wide
+			var e := d + 1
 			if (i + r) % 2 != 0:
-				add_tri.call(a, us[i], b, us[i + 1], d, us[i])
-				add_tri.call(b, us[i + 1], e, us[i + 1], d, us[i])
+				add_tri.call(a, b, d)
+				add_tri.call(b, e, d)
 			else:
-				add_tri.call(a, us[i], b, us[i + 1], e, us[i + 1])
-				add_tri.call(a, us[i], e, us[i + 1], d, us[i])
+				add_tri.call(a, b, e)
+				add_tri.call(a, e, d)
 	var mi := MeshInstance3D.new()
 	mi.mesh = Geo.mesh(tris, cols, PackedVector2Array(), nrm)
 	mi.material_override = lit({flat_shade = false, rough = 0.95})
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	# 코스 바깥의 들판
+	var field := MeshInstance3D.new()
+	var disc := PackedVector3Array()
+	for i in 40:
+		for a in [-1.0, (i + 1) / 40.0 * TAU, i / 40.0 * TAU]:
+			disc.append(Vector3.ZERO if a < 0.0 else Vector3(cos(a), 0.0, sin(a)) * 1400.0)
+	field.mesh = Geo.mesh(disc)
+	field.material_override = lit({flat_shade = false, rough = 0.95, tint = c_gc, use_vcol = false})
+	field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	field.position = Course.middle
+	add_child(field)
 
 
 ## 색 입힌 나무 한 그루: [삼각형, 색, 흔들 정도, 씨앗] 묶음. 꼭짓점을 조금씩 흩트리고 면마다 밝기를 달리한다.
@@ -246,22 +261,25 @@ func _bush() -> ArrayMesh:
 		[Geo.xf(Geo.icosa(0.65, 0), _T(0.8, 0.4, 0.3)), COL.leafB, 0.3, 32.0]])
 
 
-## 한 바퀴치 풍경을 뿌린다. place 는 [곧은 좌표의 점, 회전(x, y, z), 크기] 를 돌려주거나, 자리가 마땅치 않으면 null.
-func _scatter(mesh: Mesh, material: Material, count: int, place: Callable, shadow: bool = true) -> MultiMeshInstance3D:
-	var want := int(round(count * 1.5) * Course.LAP / (Course.LENGTH + 1040.0))
-	var xs: Array[Transform3D] = []
-	var guard := 0
-	while xs.size() < want and guard < want * 8:
-		guard += 1
+## 풍경을 뿌린다. place 는 [s, u, 땅에서 띄우는 높이, 회전(x, y, z), 크기] 를 돌려주거나, 자리가 마땅치 않으면 null.
+func _scatter(mesh: Mesh, material: Material, count: int, place: Callable, shadow: bool = true) -> void:
+	var want := roundi(count * 0.45 * Course.LAP / 1000.0)
+	var got: Array = []
+	var su := PackedVector2Array()
+	for i in want * 3:
 		var r = place.call()
 		if r == null:
 			continue
-		var p: Vector3 = r[0]
-		if Course.RING_R + p.x < 6.0:
-			continue
-		var b := Basis(Vector3.UP, Course.theta(p)) * Basis.from_euler(r[1], EULER_ORDER_XYZ) * Basis.from_scale(r[2])
-		xs.append(Transform3D(b, Course.warp(p)))
-	return _multi(mesh, material, xs, shadow)
+		got.append(r)
+		su.append(Vector2(r[0], r[1]))
+		if got.size() >= want:
+			break
+	var hs := Course.heights(su)
+	var xs: Array[Transform3D] = []
+	for i in got.size():
+		var r: Array = got[i]
+		xs.append(Course.place(Course.P(r[0], r[1], hs[i] + r[2]), r[3].y, r[3].x, r[3].z, r[4]))
+	_multi(mesh, material, xs, shadow)
 
 
 func _multi(mesh: Mesh, material: Material, xs: Array[Transform3D], shadow: bool) -> MultiMeshInstance3D:
@@ -283,36 +301,62 @@ func _build_scenery() -> void:
 	var wr := Geo.Rng.new(99)
 	var side := func() -> float: return -1.0 if wr.next() < 0.5 else 1.0
 	var tree_mat := lit({rough = 0.95})
+	var big := Vector2(Course.LANDMARK.s, Course.LANDMARK.u)
+	var big_at := Course.P(big.x, big.y, 0.0)
 	var place_tree := func():
 		var s := wr.range(0.0, Course.LAP)
 		var d := 3.5 + pow(wr.next(), 1.4) * 95.0
 		var u: float = side.call() * (Course.half_w(s) + d)
-		if (Course.ridge(s) > 0.15 and d < 9.0) or (Course.canyon(s) > 0.2 and d < 9.0):
+		if (Course.ridge(s) > 0.15 and d < 9.0) or (Course.canyon(s) > 0.2 and d < 9.0) or absf(u) > Course.side_lim(s, u) - 1.5:
+			return null
+		var z := Course.zone(s)
+		if wr.next() > (maxf(0.55, z.tree) if d > 42.0 else z.tree):
+			return null
+		if d < 12.0 and Course.bendy(s, 10.0) and u * Course.kappa(s) > 0.0: # 좁은 굽이 안쪽은 비워서 굽이 너머가 보이게 한다
+			return null
+		if Course.P(s, u, 0.0).distance_to(big_at) < 17.0:
 			return null
 		if d < 14.0 and wr.next() < 0.2:
 			return null
 		var k := wr.range(0.8, 1.5)
 		var sc := Vector3(k, k * wr.range(0.9, 1.2), k)
-		return [Course.P(s, u, Course.ground_h(s, u) - 0.2), Vector3(wr.range(-0.04, 0.04), wr.range(0.0, 6.28), wr.range(-0.04, 0.04)), sc]
+		return [s, u, -0.2, Vector3(wr.range(-0.04, 0.04), wr.range(0.0, 6.28), wr.range(-0.04, 0.04)), sc]
 	_scatter(_pine(), tree_mat, 1150, place_tree)
 	_scatter(_round_tree(), tree_mat, 950, place_tree)
 	_scatter(_bush(), tree_mat, 700, func():
 		var s := wr.range(0.0, Course.LAP)
 		var d := 2.5 + pow(wr.next(), 1.5) * 60.0
 		var u: float = side.call() * (Course.half_w(s) + d)
-		if (Course.ridge(s) > 0.15 and d < 9.0) or (Course.canyon(s) > 0.2 and d < 6.0):
+		if (Course.ridge(s) > 0.15 and d < 9.0) or (Course.canyon(s) > 0.2 and d < 6.0) or absf(u) > Course.side_lim(s, u) - 1.0 or wr.next() > Course.zone(s).bush:
 			return null
 		var k := wr.range(0.7, 1.7)
-		return [Course.P(s, u, Course.ground_h(s, u) - 0.05), Vector3(0, wr.range(0.0, 6.28), 0), Vector3(k, k * wr.range(0.8, 1.2), k)])
+		var sc := Vector3(k, k * wr.range(0.8, 1.2), k)
+		return [s, u, -0.05, Vector3(0, wr.range(0.0, 6.28), 0), sc])
 	var rock_mesh := Geo.mesh(_rock())
-	_scatter(rock_mesh, lit({tint = Geo.lin(COL.rock), use_vcol = false}), 420, func():
+	_scatter(rock_mesh, lit({tint = Geo.lin(COL.rock), use_vcol = false}), 900, func():
 		var s := wr.range(0.0, Course.LAP)
 		var r := Course.ridge(s)
 		var d := wr.range(4.0, 16.0) if r > 0.3 else 1.5 + pow(wr.next(), 2.0) * 50.0
 		var u: float = side.call() * (Course.half_w(s) + d)
+		var z := Course.zone(s)
+		if absf(u) > Course.side_lim(s, u) - 1.0 or wr.next() > z.rock or wr.next() < z.red or (Course.canyon(s) > 0.15 and d < 12.0):
+			return null
 		var k := wr.range(0.8, 2.6) if r > 0.3 else wr.range(0.3, 1.5)
 		var sc := Vector3(k * wr.range(0.8, 1.4), k * wr.range(0.6, 1.1), k)
-		return [Course.P(s, u, Course.ground_h(s, u) + 0.1), Vector3(wr.range(0, 6), wr.range(0, 6), wr.range(0, 6)), sc])
+		return [s, u, 0.1, Vector3(wr.range(0, 6), wr.range(0, 6), wr.range(0, 6)), sc])
+	_scatter(rock_mesh, lit({tint = Geo.lin(0xc2734c), use_vcol = false}), 900, func(): # 붉은 바위
+		var s := wr.range(0.0, Course.LAP)
+		var d := 1.5 + pow(wr.next(), 2.0) * 50.0
+		var u: float = side.call() * (Course.half_w(s) + d)
+		var z := Course.zone(s)
+		if absf(u) > Course.side_lim(s, u) - 1.0 or wr.next() > z.rock or wr.next() > z.red or (Course.canyon(s) > 0.15 and d < 12.0):
+			return null
+		var k := wr.range(0.4, 2.0)
+		var sc := Vector3(k * wr.range(0.8, 1.4), k * wr.range(0.6, 1.3), k)
+		return [s, u, 0.1, Vector3(wr.range(0, 6), wr.range(0, 6), wr.range(0, 6)), sc])
+	# 어디서나 보이는 큰 나무 하나
+	big_at.y = Course.heights(PackedVector2Array([big]))[0] - 1.0
+	_multi(_round_tree(), tree_mat, [Course.place(big_at, 2.0, 0.0, 0.0, Vector3.ONE * Course.LANDMARK.size)] as Array[Transform3D], true)
 
 	# 풀 포기: 삼각형 잎 다섯 장 (양면)
 	var gp := PackedVector3Array()
@@ -328,41 +372,42 @@ func _build_scenery() -> void:
 		var lz := z * 1.9
 		gp.append_array([Vector3(x - tx, 0, z - tz), Vector3(x + tx, 0, z + tz), Vector3(lx + tx * 0.6, h, lz + tz * 0.6), Vector3(x - tx, 0, z - tz), Vector3(lx + tx * 0.6, h, lz + tz * 0.6), Vector3(lx - tx * 0.6, h, lz - tz * 0.6)])
 	var grass_mesh := Geo.mesh(gp)
-	var grass_at := func(s: float, u: float, k: float, ky: float):
-		return [Course.P(s, u, Course.ground_h(s, u)), Vector3(0, wr.range(0.0, 6.28), 0), Vector3(k, k * ky, k)]
+	var grass_at := func(s: float, u: float, k0: float, k1: float, y0: float, y1: float):
+		var k := wr.range(k0, k1)
+		var sc := Vector3(k, k * wr.range(y0, y1), k)
+		return [s, u, 0.0, Vector3(0, wr.range(0.0, 6.28), 0), sc]
 	_scatter(grass_mesh, lit({tint = Geo.lin(0x6cc440), emit = Geo.lin(0x2c6a1e), rough = 1.0, use_vcol = false}, true), 11000, func():
 		var s := wr.range(0.0, Course.LAP)
 		var d := 1.6 + pow(wr.next(), 1.6) * 45.0
 		var u: float = side.call() * (Course.half_w(s) + d)
-		if Course.ridge(s) > 0.2 and d < 7.0:
+		if (Course.ridge(s) > 0.2 and d < 7.0) or absf(u) > Course.side_lim(s, u) - 0.5 or wr.next() > Course.zone(s).grass:
 			return null
-		return grass_at.call(s, u, wr.range(0.8, 1.9), wr.range(0.8, 1.5)), false)
-	# 길섶 풀과 꽃: 길 가장자리에 몰아서 (8 m 빽빽, 5 m 비움). 꽃은 흰색과 보라만 (빨강, 파랑, 노랑은 레이서와 아이템 색)
+		return grass_at.call(s, u, 0.8, 1.9, 0.8, 1.5), false)
+	# 길섶 풀과 꽃: 길 가장자리에 몰아서 (8 m 빽빽, 5 m 비움). 꽃은 흰색과 보라만 (빨강, 파랑, 노랑은 레이서와 아이템 색). 꽃밭 구간에서는 넓게 핀다
 	var clump := func(s2: float) -> bool: return Course.n2w(s2 * 0.11, 3.0, Course.LAP * 0.11, 4.0) > 0.42
 	_scatter(grass_mesh, lit({tint = Geo.lin(0x86c24a), emit = Geo.lin(0x2c6a1e), rough = 1.0, use_vcol = false}, true), 5200, func():
 		var s := wr.range(0.0, Course.LAP)
-		if not clump.call(s) or Course.ridge(s) > 0.2:
+		if not clump.call(s) or Course.ridge(s) > 0.2 or wr.next() > Course.zone(s).grass:
 			return null
 		var u: float = side.call() * (Course.half_w(s) + wr.range(0.9, 2.1))
-		return grass_at.call(s, u, wr.range(0.5, 1.1), wr.range(0.7, 1.1)), false)
+		return grass_at.call(s, u, 0.5, 1.1, 0.7, 1.1), false)
 	for fc in [0xf4f0e0, 0x8a5fd0]:
 		var fm := Geo.mesh(Geo.xf(Geo.octa(0.09), _T(0, 0.26, 0)))
 		_scatter(fm, lit({tint = Geo.lin(fc), emit = Geo.lin(fc) * 0.25, rough = 1.0, use_vcol = false}), 1300, func():
 			var s := wr.range(0.0, Course.LAP)
-			if not clump.call(s + 3.0) or Course.ridge(s) > 0.2:
+			var z := Course.zone(s)
+			if (not clump.call(s + 3.0) and z.flower <= 0.5) or Course.ridge(s) > 0.2 or wr.next() > z.grass:
 				return null
-			var u: float = side.call() * (Course.half_w(s) + wr.range(1.0, 2.6))
+			var u: float = side.call() * (Course.half_w(s) + wr.range(1.0, 14.0 if z.flower > 0.5 else 2.6))
 			var k := wr.range(0.8, 1.5)
-			return [Course.P(s, u, Course.ground_h(s, u)), Vector3(0, wr.range(0.0, 6.28), 0), Vector3(k, k, k)], false)
+			return [s, u, 0.0, Vector3(0, wr.range(0.0, 6.28), 0), Vector3(k, k, k)], false)
 	# 길가 자갈
-	var peb: Array[Transform3D] = []
-	for i in 700:
+	_scatter(rock_mesh, lit({tint = Geo.lin(COL.pebble), use_vcol = false}), 1400, func():
 		var s := wr.range(0.0, Course.LAP)
 		var u: float = side.call() * (Course.half_w(s) - wr.range(-1.2, 0.9))
 		var k := wr.range(0.08, 0.22)
-		var p := Course.P(s, u, Course.ground_h(s, u) + 0.03)
-		peb.append(Transform3D(Basis(Vector3.UP, Course.theta(p)) * Basis.from_euler(Vector3(wr.range(0, 6), wr.range(0, 6), 0), EULER_ORDER_XYZ) * Basis.from_scale(Vector3(k, k * 0.6, k)), Course.warp(p)))
-	_multi(rock_mesh, lit({tint = Geo.lin(COL.pebble), use_vcol = false}), peb, false)
+		return [s, u, 0.03, Vector3(wr.range(0, 6), wr.range(0, 6), 0), Vector3(k, k * 0.6, k)], false)
+	_build_clouds(wr)
 
 	# 속도감: 길 양쪽 가장자리에 말뚝을 5 m마다, 바닥에는 가로로 누운 짙은 흙 띠
 	var posts: Array[Transform3D] = []
@@ -372,11 +417,10 @@ func _build_scenery() -> void:
 		if not (Course.ridge(s) > 0.15 or Course.canyon(s) > 0.2):
 			var bend := Course.corner_at(s, 8.0)
 			for sd in [-1.0, 1.0]:
-				if not bend.is_empty() and bend.R < 40.0 and sd == -bend.sg:
+				if not bend.is_empty() and bend.R < Course.DRIFT_R and sd == -bend.sg:
 					continue # 굽이 바깥쪽에는 통나무 벽이 선다
 				var u: float = sd * (Course.half_w(s) + 0.7)
-				var p := Course.P(s, u, Course.ground_h(s, u) - 0.1)
-				posts.append(Transform3D(Basis(Vector3.UP, Course.theta(p)) * Basis.from_euler(Vector3(0, -atan(Course.dcx(s)) + Course.hash2(i, 3) * 0.3, (Course.hash2(i, 7) - 0.5) * 0.16), EULER_ORDER_XYZ), Course.warp(p)))
+				posts.append(Course.place(Course.P(s, u, Course.ground_h(s, u) - 0.1), -Course.road_a(s) + Course.hash2(i, 3) * 0.3, 0.0, (Course.hash2(i, 7) - 0.5) * 0.16))
 				i += 1
 		s += 5.0
 	_multi(Geo.mesh(Geo.xf(Geo.box(0.22, 1.15, 0.22), _T(0, 0.5, 0))), lit({tint = Geo.lin(0x7a4a2a), use_vcol = false}), posts, true)
@@ -388,8 +432,7 @@ func _build_scenery() -> void:
 		var w := Course.half_w(bs)
 		var wd := w * (0.9 + Course.hash2(j, 13) * 0.9)
 		var u := (Course.hash2(j, 17) - 0.5) * (2.0 * w - wd) * 0.9
-		var p := Course.P(bs, u, Course.ground_h(bs, u) + 0.05)
-		bands.append(Transform3D(Basis(Vector3.UP, Course.theta(p) - atan(Course.dcx(bs)) + (Course.hash2(j, 23) - 0.5) * 0.25) * Basis.from_scale(Vector3(wd, 1.0, 0.5 + Course.hash2(j, 19) * 0.9)), Course.warp(p)))
+		bands.append(Course.place(Course.P(bs, u, Course.ground_h(bs, u) + 0.05), -Course.road_a(bs) + (Course.hash2(j, 23) - 0.5) * 0.25, 0.0, 0.0, Vector3(wd, 1.0, 0.5 + Course.hash2(j, 19) * 0.9)))
 	var band_mat := StandardMaterial3D.new()
 	band_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	band_mat.albedo_color = Color(Geo.srgb(COL.rut), 0.16)
@@ -410,21 +453,22 @@ func _build_corner_walls() -> void:
 	var logs: Array = [[] as Array[Transform3D], [] as Array[Transform3D]] # 빨강, 크림
 	var posts: Array[Transform3D] = []
 	for c in Course.corners:
-		if c.R > 40.0:
+		if c.R > Course.DRIFT_R:
 			continue
 		var i := 0
 		var s: float = c.a - 5.0
 		while s < c.b + 9.0:
 			var sd: float = -c.sg
 			var u := sd * (Course.half_w(s) + 0.28)
-			var k := sqrt(1.0 + pow(Course.dcx(s), 2.0))
+			var k := Course.per_m(s, u)
 			var m := s + STEP / 2.0 / k
 			if Course.canyon(m) <= 0.6:
 				var y := Course.ground_h(m, u * 0.97)
-				var yaw := atan2(-(Course.cx(m + 0.5) + Course.half_w(m + 0.5) * sd - Course.cx(m - 0.5) - Course.half_w(m - 0.5) * sd), 1.0)
+				var along := Course.P(m - 0.5, Course.half_w(m - 0.5) * sd, 0.0) - Course.P(m + 0.5, Course.half_w(m + 0.5) * sd, 0.0)
+				var yaw := atan2(along.x, along.z)
 				for j in 2:
-					logs[(i + j) % 2].append(Course.warp_xform(Course.P(m, u, y + 0.34 + j * 0.54), yaw, 0.0, 0.0, Vector3(0.9, 0.9, 1.0) if j else Vector3.ONE))
-				posts.append(Course.warp_xform(Course.P(m, u + sd * 0.34, y), -atan(Course.dcx(m))))
+					logs[(i + j) % 2].append(Course.place(Course.P(m, u, y + 0.34 + j * 0.54), yaw, 0.0, 0.0, Vector3(0.9, 0.9, 1.0) if j else Vector3.ONE))
+				posts.append(Course.place(Course.P(m, u + sd * 0.34, y), -Course.road_a(m)))
 			s += STEP / k
 			i += 1
 	var log_mesh := Geo.mesh(Geo.xf(Geo.cylinder(0.3, 0.3, STEP * 1.03, 8), _T(0, 0, 0, Vector3(PI / 2.0, 0, 0))))
@@ -450,14 +494,14 @@ func _build_signs() -> void:
 	var pm := lit({tint = Geo.lin(0x3a2f2a), use_vcol = false})
 	var mats := [lit({use_tex = true, tex = texs[0], use_vcol = false, rough = 1.0}), lit({use_tex = true, tex = texs[1], use_vcol = false, rough = 1.0})]
 	for c in Course.corners:
-		if c.deg < 80.0:
+		if c.deg < 80.0 or c.R > Course.DRIFT_R:
 			continue
 		for k in 5:
 			var ss := lerpf(c.a + 2.0, c.b + 1.0, k / 4.0)
 			var u: float = -c.sg * (Course.half_w(ss) + 1.9)
 			var facing := lerpf(c.a, c.b, (k + 0.5) / 5.0 - 0.25) # 조금 앞에서 달려오는 사람을 본다
 			var g := Node3D.new()
-			g.transform = Course.warp_xform(Course.P(ss, u, Course.ground_h(ss, u)), -atan(Course.dcx(facing)) + c.sg * 0.2)
+			g.transform = Course.place(Course.P(ss, u, Course.ground_h(ss, u)), -Course.road_a(facing) + c.sg * 0.2)
 			var b := MeshInstance3D.new()
 			b.mesh = board
 			b.material_override = mats[0 if c.sg > 0.0 else 1]

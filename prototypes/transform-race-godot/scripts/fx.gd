@@ -3,7 +3,7 @@
 #   chip  부서진 조각 (네모)            puff  연기와 먼지 (카메라를 보는 구름 그림, 커지면서 옅어진다)
 #   spark 불똥 (짧고 빛나는 바늘)        flame 분사 불꽃 (빛을 더하는 원뿔)
 #   glow  빛 번짐 (둥근 빛)              mark  바퀴 자국 (바닥에 누운 얇은 띠, 서서히 옅어진다)
-# 자리와 속도는 곧은 좌표로 계산하고, 그릴 때 고리 위로 옮긴다.
+# 자리와 속도는 진짜 지도 좌표로 계산한다.
 class_name Fx
 extends Node3D
 
@@ -18,7 +18,7 @@ const BODY_SCALE := {base = 0.45, per_half = 0.65, min = 0.55, max = 1.2}
 
 var parts: Array = []
 var muted := false # 화면 없이 규칙만 돌 때
-var view_s := INF # 카메라가 따라가는 자리. 여기서 먼 곳의 조각은 만들지 않는다
+var view_at := Vector3.INF # 카메라가 따라가는 자리. 여기서 먼 곳의 조각은 만들지 않는다
 const VIEW_FAR := 95.0
 var rng := Geo.Rng.new(20261217)
 var dust_color: int = World.DUST
@@ -124,13 +124,17 @@ func rand(a: float = 1.0, b: float = INF) -> float:
 	return rng.next() * a if b == INF else a + rng.next() * (b - a)
 
 
+func _far(p: Vector3) -> bool:
+	return view_at != Vector3.INF and Vector2(p.x - view_at.x, p.z - view_at.z).length_squared() > VIEW_FAR * VIEW_FAR
+
+
 func clear() -> void:
 	parts.clear()
 
 
 ## 조각 n 개를 흩뿌린다. kind 를 비우면 먼지 색일 때 연기, 아니면 네모 조각.
 func burst(pos: Vector3, n: int, color: int, speed: float, size: float, life: float = 0.7, up: float = 1.0, dir = null, kind: String = "") -> void:
-	if muted or (view_s != INF and absf(-pos.z - view_s) > VIEW_FAR):
+	if muted or _far(pos):
 		return
 	var forced := kind != ""
 	if not forced:
@@ -166,7 +170,7 @@ func glow_at(p: Vector3, color: int, size: float, life: float) -> void:
 func behind(r: Racer, d: float, off: float, y: float, h: float = INF) -> Vector3:
 	if h == INF:
 		h = r.head
-	return Vector3(Course.cx(r.s) + r.u - d * sin(h) + off * cos(h), y, -(r.s - d * cos(h) - off * sin(h)))
+	return Course.P(r.s, r.u, y) + Vector3(off * cos(h) - d * sin(h), 0.0, d * cos(h) + off * sin(h))
 
 
 static func body_scale(F: Dictionary) -> float:
@@ -205,7 +209,7 @@ static func _hex(linear: Color) -> int:
 
 ## 바퀴 자국 한 토막: 바닥에 누운 띠
 func skid(p: Vector3, head: float, length: float, w: float, color: int, life: float) -> void:
-	if muted or parts.size() >= PMAX or (view_s != INF and absf(-p.z - view_s) > VIEW_FAR):
+	if muted or parts.size() >= PMAX or _far(p):
 		return
 	_last = {kind = "mark", p = p, v = Vector3.ZERO, life = life, max = life, size = w, len = length, yaw = atan2(sin(head), -cos(head)), color = color, rot = 0.0, att = null, o = null}
 	parts.append(_last)
@@ -253,12 +257,11 @@ func update(dt: float, cam_basis: Basis) -> void:
 		if kd == "puff": # 조각마다 밝은 톤이나 그늘 톤
 			kd = "puff1" if int(floor(q.rot * 7.0)) % 5 < 2 else "puff0"
 		var mm: MultiMesh = _mm[kd]
-		var th := Course.theta(q.p)
 		var b: Basis
 		var al := 1.0
 		match q.kind:
 			"chip":
-				b = Basis(Vector3.UP, th) * Basis.from_euler(Vector3(q.rot + q.life * 5.0, q.rot, 0), EULER_ORDER_XYZ) * Basis.from_scale(Vector3.ONE * (q.size * minf(1.0, k * 2.0)))
+				b = Basis.from_euler(Vector3(q.rot + q.life * 5.0, q.rot, 0), EULER_ORDER_XYZ) * Basis.from_scale(Vector3.ONE * (q.size * minf(1.0, k * 2.0)))
 			"puff": # 금방 부풀고, 옅어지는 대신 줄어들며 사라진다
 				var shade: bool = kd == "puff1"
 				var sc := minf(PUFF_MAX, q.size * (1.0 + 2.2 * pow(1.0 - k, 0.6))) * pow(minf(1.0, k * 2.6), 0.7) * (1.12 if shade else 1.0)
@@ -268,12 +271,11 @@ func update(dt: float, cam_basis: Basis) -> void:
 				b = cam_basis * Basis(Vector3(0, 0, 1), q.rot) * Basis.from_scale(Vector3.ONE * (q.size * 0.62 * pow(minf(1.0, k * 2.2), 0.6)))
 				al = 0.8 # 별 모양이 줄어들며 사라진다
 			"mark":
-				b = Basis(Vector3.UP, th + q.yaw) * Basis.from_scale(Vector3(q.size, 1.0, q.len))
+				b = Basis(Vector3.UP, q.yaw) * Basis.from_scale(Vector3(q.size, 1.0, q.len))
 				al = 0.72 * minf(1.0, k * 2.5)
 			_:
 				var sp: float = q.v.length()
 				var d: Vector3 = q.o if q.o != null else q.v / (sp + 1e-6)
-				d = d.rotated(Vector3.UP, th)
 				var w: float = q.size * ((0.45 + 0.75 * k) if q.kind == "flame" else minf(1.0, k * 2.5))
 				var ln: float
 				if q.kind == "flame":
@@ -282,7 +284,7 @@ func update(dt: float, cam_basis: Basis) -> void:
 					ln = q.len if q.len > 0.0 else minf(q.size * (1.6 + sp * 0.3), 0.85)
 				b = _align_y(d) * Basis.from_scale(Vector3(w, ln, w))
 		var idx: int = n[kd]
-		var wp := Course.warp(q.p)
+		var wp: Vector3 = q.p
 		if q.kind == "mark":
 			wp.y += 0.03
 		elif kd == "puff1": # 그늘 톤은 조금 아래로

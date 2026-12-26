@@ -316,7 +316,7 @@ func _process(delta: float) -> void:
 	var racing := screen != "menu" and menu.page != "lobby"
 	sfx.muted = muted
 	sfx.away = not racing
-	fx.view_s = pl.s
+	fx.view_at = pl.world_pos()
 	var inp := {}
 	if ses and ses.net and race.net == ses.net:
 		inp = read_input(dt)
@@ -363,7 +363,7 @@ func _after(delta: float) -> void:
 func _render(dt: float, inp: Dictionary) -> void:
 	for v in views:
 		if v.r:
-			v.far = absf(v.r.s - pl.s) > 160.0
+			v.far = v.r.world_pos().distance_to(fx.view_at) > 160.0
 			v.pose(dt, race.t)
 	var C := Cfg.CAM
 	var F := pl.F
@@ -378,7 +378,7 @@ func _render(dt: float, inp: Dictionary) -> void:
 	var cd: float = lerpf(C.back + _cam_back * C.back_big - sp * 1.45, Cfg.FLY.cam_dist[0] + F.mk * Cfg.FLY.cam_dist[1], _fly_w)
 	var chh: float = lerpf(C.up + _cam_back * C.up_big - sp * 0.45, F.mk * 0.5 + Cfg.FLY.cam_over, _fly_w)
 	# 카메라는 달리는 방향 뒤를 따라 돈다. 드리프트 중에는 굽은 쪽을 본다
-	var want_ang: float = (pl.head if pl.use_head else atan(Course.dcx(pl.s))) + pl.drift_mix * pl.turn_dir * Cfg.DRIFT_FEEL.cam_turn
+	var want_ang: float = (pl.head if pl.use_head else Course.road_a(pl.s)) + pl.drift_mix * pl.turn_dir * Cfg.DRIFT_FEEL.cam_turn
 	_cam_ang = want_ang if not _cam_init else _cam_ang + wrapf(want_ang - _cam_ang, -PI, PI) * (1.0 - exp(-4.5 * dt))
 	var lb: bool = inp.get("look", false)
 	if lb != _look_prev:
@@ -387,13 +387,11 @@ func _render(dt: float, inp: Dictionary) -> void:
 	var ang := _cam_ang + (PI if lb else 0.0)
 	var ca := cos(ang)
 	var sa := sin(ang)
-	var px := Course.cx(pl.s) + pl.u
+	var at := Course.P(pl.s, pl.u, 0.0)
 	var gy := Course.ground_h(pl.s, pl.u) + pl.lift
-	var cxw := px - sa * cd
-	var czw := -pl.s + ca * cd
-	var cs := -czw
-	var cu := cxw - Course.cx(cs)
-	var want := Vector3(cxw, maxf(gy + chh, Course.ground_h(cs, cu) + 2.0) + yv, czw)
+	var want := at + Vector3(-sa * cd, 0.0, ca * cd)
+	var under := Course.su_at(want, pl.s) # 카메라 발밑
+	want.y = maxf(gy + chh, Course.ground_h(under.x, under.y) + 2.0) + yv
 	var snap := not _cam_init
 	if snap:
 		_cam_pos = want
@@ -401,7 +399,7 @@ func _render(dt: float, inp: Dictionary) -> void:
 	else:
 		_cam_pos = _cam_pos.lerp(want, 1.0 - exp(-C.follow * dt))
 	var la: float = C.look + _cam_back * 4.0
-	var look := Vector3(px + sa * la, gy + 1.1 + yv, -pl.s - ca * la)
+	var look := Vector3(at.x + sa * la, gy + 1.1 + yv, at.z - ca * la)
 	if _fly_w > 0.01:
 		look = look.lerp(pl.world_pos() + Vector3(0, F.mk * 0.5, 0), _fly_w)
 	_cam_look = look if snap else _cam_look.lerp(look, 1.0 - exp(-9.0 * dt))
@@ -414,10 +412,7 @@ func _render(dt: float, inp: Dictionary) -> void:
 			cp.x += (randf() - 0.5) * race.shake * 0.7
 			cp.y += (randf() - 0.5) * race.shake * 0.7
 	_roll = lerpf(_roll, -pl.turn_now * 0.025 * minf(1.0, absf(pl.v) / 12.0) - pl.drift_mix * pl.turn_dir * Cfg.DRIFT_FEEL.cam_roll, 1.0 - exp(-5.0 * dt))
-	# 곧은 좌표에서 정한 자리와 보는 쪽을 고리 위로 옮긴다
-	var th := Course.theta(cp)
-	var dir := (_cam_look - cp).rotated(Vector3.UP, th)
-	cam.global_transform = Transform3D(Basis.looking_at(dir, Vector3.UP) * Basis(Vector3(0, 0, 1), _roll), Course.warp(cp))
+	cam.global_transform = Transform3D(Basis.looking_at(_cam_look - cp, Vector3.UP) * Basis(Vector3(0, 0, 1), _roll), cp)
 	if sp > 0.55 and not flying and race.state == "run": # 빠르면 화면이 잘게 떨린다
 		race.shake = maxf(race.shake, 0.045 * sp)
 	if (pl.turbo_t > 0.0 or pl.nitro_t > 0.0) and race.state == "run":
@@ -427,8 +422,7 @@ func _render(dt: float, inp: Dictionary) -> void:
 	var boost_fov: float = Cfg.NITRO.fov * minf(1.0, pl.nitro_t / 0.5) if pl.nitro_t > 0.0 else (Cfg.NITRO.fov * 0.4 if pl.turbo_t > 0.0 else 0.0)
 	var fov: float = C.fov + sp * C.fov_fast + (4.0 if pl.surge > 0.0 else 0.0) + boost_fov - race.fov_kick * 5.0
 	cam.fov = lerpf(cam.fov, fov, 1.0 - exp(-(9.0 if pl.nitro_t > 0.0 else 5.0) * dt))
-	world.aim_sun(Course.theta(pl.world_pos()))
-	track.update_view(dt, pl.s, race.t, fx)
+	track.update_view(dt, pl, race.t, fx)
 	marks.update(dt, race, pl, cam.global_transform, screen == "race")
 	fx.update(dt, cam.global_transform.basis)
 	var lines := 0.0

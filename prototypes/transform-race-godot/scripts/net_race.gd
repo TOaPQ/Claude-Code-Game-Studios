@@ -106,7 +106,7 @@ func _pack(list: Array) -> PackedByteArray:
 		b.put_half(r.v)
 		b.put_half(r.lat_v + r.u_vel)
 		b.put_half(r.vy)
-		b.put_16(roundi(wrapf(r.head - atan(Course.dcx(r.s)), -PI, PI) * 10000.0) if r.use_head else 0)
+		b.put_16(roundi(wrapf(r.head - Course.road_a(r.s), -PI, PI) * 10000.0) if r.use_head else 0)
 		b.put_half(r.steer_now)
 		b.put_half(r.turn_now)
 		b.put_half(r.get_meta("acc", 0.0))
@@ -262,9 +262,8 @@ func predict(q: Dictionary, r: Racer, now: float) -> Dictionary:
 	while left > 1e-6:
 		var h := minf(0.05, left)
 		left -= h
-		var th := atan(Course.dcx(o.s))
 		o.v = clampf(o.v + q.acc * h * exp(-(age - left) / 0.25), minf(0.0, q.v), r.top * Cfg.RACE.cap)
-		o.s += o.v * cos(th + o.rel) * h
+		o.s += o.v * cos(o.rel) / Course.per_m(o.s, o.u) * h
 		o.rel *= exp(-h / REL_FADE)
 	o.u += q.vu * VU_FADE * (1.0 - exp(-age / VU_FADE)) + 0.5 * ACU * q.acu * pow(minf(age, 0.2), 2.0)
 	var W := Course.half_w(o.s)
@@ -315,7 +314,7 @@ func follow(r: Racer, dt: float) -> void:
 	r.u = p.u + g.eu
 	r.v = p.v
 	r.use_head = bool(q.bits & F.HEAD)
-	r.head = atan(Course.dcx(r.s)) + (p.rel if r.use_head else 0.0)
+	r.head = Course.road_a(r.s) + (p.rel if r.use_head else 0.0)
 	r.lat_v = q.vu * exp(-age / VU_FADE)
 	r.u_vel = 0.0
 	r.steer_now = q.steer
@@ -428,7 +427,7 @@ func send_hit(by: Racer, o: Racer, st: float, push: float, up: float) -> bool:
 		return false
 	g.pend_until = now + HIT_WAIT
 	log.hits_sent += 1
-	send_msg.call(owner_of(o.id), ["hit", by.id, o.id, st, push, up, by.form, snappedf(by.s, 0.01), snappedf(by.u, 0.01), snappedf(now, 0.001), snappedf(by.head if by.use_head else atan(Course.dcx(by.s)), 0.001)])
+	send_msg.call(owner_of(o.id), ["hit", by.id, o.id, st, push, up, by.form, snappedf(by.s, 0.01), snappedf(by.u, 0.01), snappedf(now, 0.001), snappedf(by.head if by.use_head else Course.road_a(by.s), 0.001)])
 	var size_d := Cfg.size_diff(by.form, o.form)
 	if by.form == "capybara" or size_d <= -int(Cfg.SIZE.shrug):
 		return true

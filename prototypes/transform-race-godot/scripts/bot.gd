@@ -87,7 +87,7 @@ func input(dt: float) -> Dictionary:
 	if mode.begins_with("tt"):
 		return _time_trial(i, r)
 	# drift: 길 가운데를 향해 조향하다가 at 부터 드리프트
-	var want := atan(Course.dcx(r.s + 6.0)) - clampf(r.u * 0.08, -0.5, 0.5)
+	var want := Course.road_a(r.s + 6.0) - clampf(r.u * 0.08, -0.5, 0.5)
 	var err := wrapf(want - r.head, -PI, PI)
 	i.right = err > 0.03
 	i.left = err < -0.03
@@ -103,11 +103,10 @@ func input(dt: float) -> Dictionary:
 
 ## 브라우저판 timetrial.js 와 같은 운전 (tt0 드리프트 안 함 / tt1 드리프트만 / tt2 드리프트 + 부스터). 두 판의 기록을 나란히 비교하는 데 쓴다.
 func _time_trial(i: Dictionary, p: Racer) -> Dictionary:
-	var kp := (Course.dcx(p.s + 13.0) - Course.dcx(p.s + 11.0)) / 2.0
-	var tu := clampf(kp * 1200.0, -5.0, 5.0)
-	var want := atan(Course.dcx(p.s + 6.0)) - clampf((p.u - tu) * 0.07, -0.5, 0.5)
-	var d := want - p.head
-	var k0 := (Course.dcx(p.s + 4.0) - Course.dcx(p.s + 2.0)) / 2.0
+	var tu := clampf(Course.kappa(p.s + 12.0) * 1200.0, -5.0, 5.0)
+	var want := Course.road_a(p.s + 6.0) - clampf((p.u - tu) * 0.07, -0.5, 0.5)
+	var d := wrapf(want - p.head, -PI, PI)
+	var k0 := Course.kappa(p.s + 3.0)
 	var sg := signf(k0) if absf(k0) >= 0.003 else 0.0
 	i.boost = mode == "tt2"
 	if mode != "tt0" and sg != 0.0 and p.drifting:

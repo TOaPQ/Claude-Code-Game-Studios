@@ -46,7 +46,7 @@ const CATCH_UP := {from = 8.0, full = 60.0, far = 150.0, over = 1.6, time = 2.0}
 const MAX_PLAYERS := 8
 const DEFAULT_TOTAL := 6 # 2026-12-27 "공격할 기회가 잘 안 오는 것 같은": 4명 -> 6명
 ## 한 바퀴 안에서 변신 관문이 서는 자리 (m). 사용자 2026-12-25 "일단 3개로 하자"
-const GATE_AT := [240.0, 535.0, 1000.0]
+const GATE_AT := [186.0, 617.0, 929.0]
 ## 출발 줄: 앞줄 넷은 브라우저판과 같은 자리, 다섯째부터는 back 만큼 뒷줄
 const GRID := {s0 = 4.0, stagger = 2.5, gap = 3.6, row = 4, back = 6.5} # 다섯 명부터는 앞줄 넷이 back 만큼 앞에 서고 뒷줄이 원래 자리에 선다
 ## 가속 발판: 밟으면 부스터가 nitro 초 동안 그대로 터진다 (2026-12-27 "밟아도 부스트급으로 이동 속도가 증가하나"). kick = 그 자리에서 붙는 속도 (m/s), add 는 PACE 를 곱해서 쓴다
@@ -59,7 +59,7 @@ const RAMP := {up = 5.5, per_speed = 0.2, min_speed = 7.0, height = 1.1}
 const OBSTACLE_STUN := 0.5
 const HERD := {every = [200.0, 280.0], cows = 7, speed = 6.5, rest = [1.0, 2.5], margin = 15.0, stun = 1.0, fling = 8.0, up = 5.0}
 const SHORTCUT := {count = 6, hw = 2.6, boost_t = 2.4, low_mk = 2.0, jump_y = 0.5}
-const FORK := {spots = [[676.0, 776.0]], wall = 0.5, signs = [-27.0, 3.0]} # signs = 갈라지는 곳에서 몇 m 에 표지판을 세우나
+const FORK := {spots = [[1041.9, 1141.9]], fast = 1.0, wall = 0.5, signs = [-27.0, 3.0]} # fast = 빠른 쪽 (굽이 안쪽), signs = 갈라지는 곳에서 몇 m 에 표지판을 세우나
 ## 공격 (2026-12-27 "타겟 표시 뜨면은 그 상태에서 공격하면은 그냥 자동으로 때리게"): 바닥 표시는 없다. 네모 표시가 뜬 상대 하나는 누르면 무조건 맞는다.
 ## 범위는 몸 앞 reach m, 뒤 back m, 몸 옆으로 w0 (몸 앞) ~ w1 (끝) m (Race.in_zone). 컴퓨터 선수의 공격은 때리는 순간 lock m 넘게 벗어나 있으면 빗나가고, 뛰어서 피할 수도 있다.
 ## wind / ai_wind = 사람과 컴퓨터의 예고 시간, cd / cd_hit / ai_cd = 다시 쓸 수 있을 때까지 (빗나감 / 맞힘 / 컴퓨터), rest = 컴퓨터가 방금 맞은 선수를 봐주는 시간,

@@ -183,14 +183,17 @@ func pick_form(r: Racer) -> String:
 
 ## r 의 공격 범위 안에 o 가 있는가. 사다리꼴이고, 머리 방향을 따라 돈다. pad m 만큼 넉넉하게 본다
 func in_zone(r: Racer, o: Racer, pad: float = 0.0) -> bool:
-	return zone_gap(r.F, r.s, r.u, r.head if r.use_head else atan(Course.dcx(r.s)), o.F, o.s, o.u, pad) == Vector2.ZERO and absf(o.y - r.y) < 5.0
+	return zone_gap(r.F, r.s, r.u, r.head if r.use_head else Course.road_a(r.s), o.F, o.s, o.u, pad) == Vector2.ZERO and absf(o.y - r.y) < 5.0
 
 
 ## 범위에서 벗어난 거리 (앞뒤, 옆). 안에 있으면 둘 다 0
 static func zone_gap(F: Dictionary, s: float, u: float, head: float, Fo: Dictionary, os: float, ou: float, pad: float = 0.0) -> Vector2:
 	var A := Cfg.ATTACK
-	var ds := os - s
-	var dx := Course.cx(os) + ou - Course.cx(s) - u
+	if absf(os - s) > 60.0: # 지도에서는 옆 길이 가까울 수 있다
+		return Vector2(INF, INF)
+	var d := Course.P(os, ou, 0.0) - Course.P(s, u, 0.0)
+	var ds := -d.z
+	var dx := d.x
 	var along := ds * cos(head) + dx * sin(head)
 	var side := absf(dx * cos(head) - ds * sin(head))
 	var L: float = F.len + A.reach

@@ -6,14 +6,14 @@ class_name Track
 extends Node3D
 
 const COL := World.COL
-const BREAKABLE_VIEW := 500.0 # 반 바퀴보다 먼 바퀴의 물체는 그리지 않는다 (고리라서 바퀴마다 같은 자리에 겹친다)
+const BREAKABLE_VIEW := Course.LAP / 2.0 # 반 바퀴보다 먼 바퀴의 물체는 그리지 않는다 (바퀴마다 같은 자리에 겹친다)
 const COW_VIEW := 170.0
 
 var gates: Array[float] = []
 var pads: Array[Dictionary] = [] # {type, s, u, hw, len}
 var obst: Array[Dictionary] = [] # {type, sc, s, u, hw, alive, node}
 var herds: Array[Dictionary] = []
-var fork := {a = 676.0, b = 776.0, fast = 1.0}
+var fork := {a = -1e9, b = -1e9, fast = 1.0}
 var clock := 0.0 # 소 떼 시계 (세기 시작부터 잰 시간)
 
 var world: World
@@ -64,7 +64,8 @@ func build(seed_value: int, plain: bool = false) -> void:
 		return
 	var rng := Geo.Rng.new(seed_value)
 	var sp: Array = Cfg.FORK.spots[int(rng.next() * Cfg.FORK.spots.size())]
-	fork = {a = sp[0], b = sp[1], fast = -1.0 if rng.next() < 0.5 else 1.0}
+	rng.next() # 예전에 빠른 쪽을 뽑던 자리 (뒤의 난수 순서를 지킨다)
+	fork = {a = sp[0], b = sp[1], fast = Cfg.FORK.fast}
 	for l in Course.LAPS:
 		for m in Cfg.GATE_AT:
 			if l * Course.LAP + m < Course.LENGTH:
@@ -125,7 +126,7 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 	var kind := int(r.next() * 3.0)
 	var s := B + 70.0
 	while s < end - 25.0:
-		if not (_near_gate(s, 16.0) or in_fork(s, 12.0) or Course.bendy(s, 9.0)):
+		if not (_near_gate(s, 16.0) or in_fork(s, 12.0) or Course.bendy(s, 9.0) or Course.blocked(s)):
 			var W := Course.half_w(s)
 			var type: String = ["boost", "ramp", "mud"][kind % 3]
 			kind += 1
@@ -168,7 +169,7 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 			herds.append(h)
 			s0 = maxf(s0, s)
 		s0 += r.range(H.every[0], H.every[1])
-	for cn in Course.canyons: # 협곡에서는 소 떼가 길을 따라 마주 달려온다
+	for cn in Course.CANYONS: # 협곡에서는 소 떼가 길을 따라 마주 달려온다
 		s = B + (cn[0] + cn[1]) / 2.0
 		var W := Course.half_w(s)
 		var h := {s = s, along = true, dir = 1.0, x = r.range(0.0, 60.0), rest = 0.0, cows = [], warned = false, max_lag = 0.0}
@@ -180,11 +181,12 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 			h.cows.append(c)
 		herds.append(h)
 	# 갈림길: 가운데 울타리로 길이 둘로 나뉜다. 빠른 쪽은 가속 발판이 이어지지만 바위 사이를 빠져나가야 한다
-	var mid: float = (Course.HALF_W + Cfg.FORK.wall) / 2.0
+	var fork_w := Course.half_w((fork.a + fork.b) / 2.0)
+	var mid: float = (fork_w + Cfg.FORK.wall) / 2.0
 	var k2 := 0
 	s = B + fork.a + 14.0
 	while s < B + fork.b - 8.0:
-		var u: float = fork.fast * mid + (1.0 if k2 % 2 else -1.0) * minf(2.4, Course.HALF_W * 0.25)
+		var u: float = fork.fast * mid + (1.0 if k2 % 2 else -1.0) * minf(2.4, fork_w * 0.25)
 		pads.append({type = "boost", s = s, u = u, hw = 1.8, len = 2.6})
 		obst.append({type = "rock", sc = false, s = s + 9.5, u = u, hw = 1.3, alive = true, rot = r.range(0.0, 6.0)})
 		s += 19.0
@@ -195,7 +197,7 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 	var n := 0
 	s = B + r.range(120.0, 190.0)
 	while n < ceili(S.count / 2.0) and s < end - 90.0:
-		if Course.bendy(s, 16.0) or in_fork(s, 16.0) or Course.ridge(s) > 0.03 or Course.ridge(s + 20.0) > 0.03 or _near_gate(s, 20.0) or _near_pad(s, 14.0) or _near_herd(s, 16.0):
+		if Course.blocked(s) or Course.bendy(s, 16.0) or in_fork(s, 16.0) or Course.ridge(s) > 0.03 or Course.ridge(s + 20.0) > 0.03 or _near_gate(s, 20.0) or _near_pad(s, 14.0) or _near_herd(s, 16.0):
 			s += 14.0
 			continue
 		var u: float = (-1.0 if r.next() < 0.5 else 1.0) * (Course.half_w(s) - S.hw - 0.9)
@@ -205,7 +207,7 @@ func _build_lap(B: float, r: Geo.Rng) -> void:
 	# 장애물: 통나무(가로로 누움)와 바위. 어떤 모습이든 같은 장애물을 다르게 푼다
 	s = B + 40.0
 	while s < end - 25.0:
-		var bad := Course.bendy(s, 14.0) or s - B < 60.0 or in_fork(s, 6.0) or _near_gate(s, 16.0) or _near_pad(s, 10.0) or _near_herd(s, 11.0)
+		var bad := Course.bendy(s, 14.0) or s - B < 60.0 or in_fork(s, 6.0) or Course.blocked(s) or _near_gate(s, 16.0) or _near_pad(s, 10.0) or _near_herd(s, 11.0)
 		if not bad:
 			for o in obst:
 				if o.sc and absf(o.s - s) < 13.0:
@@ -326,7 +328,7 @@ func _put(mesh: Mesh, s: float, u: float, parent: Node = self, shadow: bool = tr
 	mi.mesh = mesh
 	mi.material_override = _mats.paint
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.transform = Course.warp_xform(Course.P(s, u, Course.ground_h(s, u) if h == INF else h), -atan(Course.dcx(s)))
+	mi.transform = Course.place(Course.P(s, u, Course.ground_h(s, u) if h == INF else h), -Course.road_a(s))
 	parent.add_child(mi)
 	return mi
 
@@ -395,7 +397,7 @@ func _build_view() -> void:
 	for g in gates:
 		var gate := _put(_gate_mesh(Course.half_w(g)), g, 0.0, self, true, Course.hy(g))
 		_lap_nodes.append([g, gate])
-	_lap_nodes.append([Course.LENGTH, _put(_finish_mesh(Course.half_w(Course.LENGTH)), Course.LENGTH, 0.0, self, true, Course.hy(Course.LENGTH))])
+	_put(_finish_mesh(Course.half_w(Course.LENGTH)), Course.LENGTH, 0.0, self, true, Course.hy(Course.LENGTH)) # 출발선이자 결승선: 바퀴마다 같은 자리라 늘 보인다
 	for o in obst:
 		o.node = _put(_obst_mesh(o), o.s, o.u)
 	for h in herds:
@@ -528,8 +530,10 @@ func _make_cow(brown: bool) -> Node3D:
 	return g
 
 
-## 보이는 것 갱신. view_s = 카메라가 따라가는 선수의 자리
-func update_view(dt: float, view_s: float, t: float, fx: Fx) -> void:
+## 보이는 것 갱신. me = 카메라가 따라가는 선수
+func update_view(dt: float, me: Racer, t: float, fx: Fx) -> void:
+	var view_s := me.s
+	var view_at := me.world_pos()
 	_view_t -= dt
 	if _view_t <= 0.0:
 		_view_t = 0.2
@@ -539,7 +543,7 @@ func update_view(dt: float, view_s: float, t: float, fx: Fx) -> void:
 			o.node.visible = o.alive and absf(o.s - view_s) <= BREAKABLE_VIEW
 	for h in herds:
 		var moving: bool = h.rest <= 0.0
-		var close: bool = absf(h.s - view_s) < COW_VIEW + (90.0 if h.along else 0.0)
+		var close: bool = absf(h.s - view_s) <= BREAKABLE_VIEW and Course.P(h.s, 0.0, view_at.y).distance_to(view_at) < COW_VIEW + (90.0 if h.along else 0.0)
 		for c in h.cows:
 			var n: Node3D = c.node
 			n.visible = close and c.fly >= 0.0
@@ -547,11 +551,11 @@ func update_view(dt: float, view_s: float, t: float, fx: Fx) -> void:
 				continue
 			var p := Course.P(c.s, c.u, Course.ground_h(c.s, c.u) + c.y)
 			if c.fly > 0.0:
-				n.transform = Course.warp_xform(p, -atan(Course.dcx(c.s)) - h.dir * PI / 2.0, 0.0, (1.1 - c.fly) * 9.0, Vector3.ONE * c.scl)
+				n.transform = Course.place(p, -Course.road_a(c.s) - h.dir * PI / 2.0, 0.0, (1.1 - c.fly) * 9.0, Vector3.ONE * c.scl)
 				continue
-			var yaw := -atan(Course.dcx(c.s))
+			var yaw := -Course.road_a(c.s)
 			yaw += (PI if h.dir > 0.0 else 0.0) if h.along else -h.dir * PI / 2.0
-			n.transform = Course.warp_xform(p, yaw, 0.0, 0.0, Vector3.ONE * c.scl)
+			n.transform = Course.place(p, yaw, 0.0, 0.0, Vector3.ONE * c.scl)
 			var w: float = t * 11.0 + c.ph
 			n.get_child(0).position.y = absf(sin(w)) * 0.06 if moving else 0.0
 			for i in 4:

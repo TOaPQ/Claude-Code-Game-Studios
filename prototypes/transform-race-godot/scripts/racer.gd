@@ -173,7 +173,7 @@ func reset() -> void:
 	pace = 1.0 if human else race.rnd(0.97, 1.0)
 	ai = Ai.fresh(self) if auto or not human else {}
 	set_form("human", true)
-	head = atan(Course.dcx(s))
+	head = Course.road_a(s)
 	face = head if use_head else 0.0
 
 
@@ -255,7 +255,7 @@ func crash_wall(sd: float) -> void:
 	crash_t = C.hold
 	crash_cd = C.cd
 	u_vel = -sd * C.back
-	head = atan(Course.dcx(s)) - sd * 0.12
+	head = Course.road_a(s) - sd * 0.12
 	gq = 0.0; drifting = false; drift_c = 0.0; turbo_t = 0.0; nitro_t = 0.0; sling_t = 0.0; boost_t = 0.0
 	crashes += 1
 	bump_sd = sd
@@ -492,7 +492,7 @@ func step(dt: float, inp: Dictionary) -> void:
 			fwd = _human(dt, inp)
 		else:
 			use_head = false
-			head = atan(Course.dcx(s))
+			head = Course.road_a(s)
 			thr = minf(1.0, thr + Cfg.THROTTLE.accel * dt)
 			fwd = thr
 			steer = Ai.control(self, dt)
@@ -558,7 +558,8 @@ func step(dt: float, inp: Dictionary) -> void:
 		if auto or not human:
 			Ai.nitro(self, dt)
 	var prev_s := s
-	s = maxf(-30.0, s + v * (cos(head) if use_head else 1.0 / sqrt(1.0 + Course.dcx(s) * Course.dcx(s))) * dt)
+	var road := Course.road_a(s)
+	s = maxf(-30.0, s + v * (cos(head - road) if use_head else 1.0) / Course.per_m(s, u) * dt)
 	var s_vel := (s - prev_s) / dt
 	if s <= -30.0 and v < 0.0:
 		v = 0.0
@@ -566,7 +567,7 @@ func step(dt: float, inp: Dictionary) -> void:
 	# 좌우
 	u_vel *= exp(-5.0 * dt)
 	steer_now = lerpf(steer_now, steer, 1.0 - exp(-12.0 * dt))
-	lat_v = v * sin(head) - Course.dcx(s) * s_vel if use_head else steer_now * F.steer
+	lat_v = v * sin(head - road) if use_head else steer_now * F.steer
 	u += (lat_v + u_vel) * dt
 	var W := Course.half_w(s)
 	var rg := Course.ridge(s)
@@ -596,11 +597,11 @@ func step(dt: float, inp: Dictionary) -> void:
 			var sd := signf(u)
 			u = sd * lim
 			u_vel = 0.0
-			if use_head and v > 4.0 and lat_v * cos(atan(Course.dcx(s))) * sd > Cfg.CRASH.vn and crash_cd <= 0.0:
+			if use_head and v > 4.0 and lat_v * sd > Cfg.CRASH.vn and crash_cd <= 0.0:
 				crash_wall(sd)
 			elif use_head and v > 4.0 and lat_v * sd > 0.5:
 				wall_t = 0.12
-				head += clampf(atan(Course.dcx(s)) - head, -1.0, 1.0) * minf(1.0, 2.5 * dt)
+				head += clampf(wrapf(Course.road_a(s) - head, -PI, PI), -1.0, 1.0) * minf(1.0, 2.5 * dt)
 				if fx.rand() < dt * 35.0:
 					fx.burst(Course.P(s, u + sd * F.half, Course.ground_h(s, u) + 0.4), 1, fx.dust_color if fx.rand() < 0.5 else 0x6fae4a, 4, 0.25, 0.4)
 				if scrape_until <= race.t:
@@ -651,7 +652,7 @@ func _ride_step(dt: float) -> bool:
 		y = up
 		vy = Cfg.RIDE.hop
 		v = maxf(o.v, top)
-		head = atan(Course.dcx(s))
+		head = Course.road_a(s)
 		immune = 0.8
 		nitro = maxf(nitro, Cfg.RIDE.nitro)
 		if me:
@@ -662,8 +663,10 @@ func _ride_step(dt: float) -> bool:
 	y = lerpf(y, o.y + up, 1.0 - exp(-10.0 * dt))
 	fly_u = o.fly_u
 	v = o.v
-	head = o.head if o.use_head else atan(Course.dcx(s))
-	face = o.face if o.use_head == use_head else (o.face + head if use_head else o.face - o.head)
+	head = o.head if o.use_head else Course.road_a(s)
+	face = o.face + (0.0 if o.use_head else Course.road_a(o.s)) # 상대가 바라보는 쪽을 그대로 본다
+	if not use_head:
+		face = wrapf(face - Course.road_a(s), -PI, PI)
 	vy = 0.0; stun = 0.0; nitro_t = 0.0; turbo_t = 0.0; drifting = false; drift_c = 0.0; drift_mix = 0.0; u_vel = 0.0; lat_v = 0.0
 	return true
 
@@ -677,7 +680,7 @@ func _fly_step(dt: float) -> void:
 	fly_pose()
 	v = 0.0
 	stun = maxf(fly.t, 0.01)
-	head = atan(Course.dcx(s))
+	head = Course.road_a(s)
 	nitro_t = 0.0
 	fly_dust(dt)
 	if fly.t <= 0.0:
@@ -719,7 +722,7 @@ func _fall_step(dt: float) -> void:
 	y -= (8.0 + (Cfg.FALL_TIME - fall) * 20.0) * dt
 	u += u_vel * dt * 0.5
 	if fall <= 0.0:
-		fall = 0.0; head = atan(Course.dcx(s)); u = 0.0; y = 0.0; vy = 0.0; u_vel = 0.0; stun = 0.0
+		fall = 0.0; head = Course.road_a(s); u = 0.0; y = 0.0; vy = 0.0; u_vel = 0.0; stun = 0.0
 		immune = Cfg.IMMUNE
 		v = top * 0.6
 		fx.burst(world_pos() + Vector3(0, 1, 0), 14, 0xffffff, 5, 0.35, 0.5)
@@ -764,7 +767,7 @@ func _human(dt: float, inp: Dictionary) -> float:
 	# 운전 보조 (T): 벽에 닿기 전에 살짝 돌려 준다
 	if race.assist and not drifting and v > 3.0 and Course.ridge(s) < 0.5:
 		var lim: float = Course.half_w(s) - F.half - 0.3
-		var out := signf(u) * (head - atan(Course.dcx(s)))
+		var out := signf(u) * wrapf(head - Course.road_a(s), -PI, PI)
 		if absf(u) > lim - R.assist_edge and out > -0.05:
 			head -= signf(u) * minf(out + 0.12, R.assist_turn * dt)
 	# 로켓 출발: 출발 신호 직후 0.3초 안에 새로 누르면
@@ -777,7 +780,7 @@ func _human(dt: float, inp: Dictionary) -> float:
 	if drift_mix > 0.01:
 		var want: float = R.bias_in if drift_in > 0.0 else (R.bias_out if drift_in < 0.0 else R.drift_bias)
 		drift_bias_now = lerpf(drift_bias_now, want, 1.0 - exp(-6.0 * dt))
-		var d := wrapf(atan(Course.dcx(s)) + turn_dir * drift_bias_now - head, -PI, PI)
+		var d := wrapf(Course.road_a(s) + turn_dir * drift_bias_now - head, -PI, PI)
 		head += d * (1.0 - exp(-R.drift_snap * dt)) * drift_mix
 	head = wrapf(head, -PI, PI)
 	if inp.boost:

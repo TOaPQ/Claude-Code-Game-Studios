@@ -78,8 +78,8 @@ func pose(dt: float, t: float) -> void:
 		var want := atan2(r.lat_v + r.u_vel * 0.3, maxf(absf(r.v), 3.0) * (-1.0 if r.v < -0.5 else 1.0)) + r.drift_mix * r.turn_dir * Cfg.DRIFT_FEEL.yaw
 		r.face += wrapf(want - r.face, -PI, PI) * (1.0 - exp(-(4.0 if F.mass >= 20.0 else 10.0) * dt))
 	var wp := r.world_pos()
-	var yaw := r.face if r.use_head else r.face + atan(Course.dcx(r.s))
-	transform = Transform3D(Basis(Vector3.UP, Course.theta(wp) - yaw), Course.warp(wp))
+	var yaw := r.face if r.use_head else r.face + Course.road_a(r.s)
+	transform = Transform3D(Basis(Vector3.UP, -yaw), wp)
 	# 걸음 박자용 속도: 지난 그림 뒤로 모델이 바라보는 쪽으로 실제로 나아간 거리에서 잰다 (순간이동은 버린다)
 	var sp := absf(r.v)
 	var moved := position - _last_pos
@@ -181,9 +181,9 @@ func pose(dt: float, t: float) -> void:
 ## 구르거나 미끄러지거나 납작해진 몸이 땅속으로 들어간 만큼 들어 올린다
 func _unbury(wp: Vector3, yaw: float, size: Vector3) -> void:
 	var g0 := Course.ground_h(r.s, r.u)
-	var gs := (Course.ground_h(r.s + 0.8, r.u) - Course.ground_h(r.s - 0.8, r.u)) / 1.6
+	var gs := (Course.ground_h(r.s + 0.8, r.u) - Course.ground_h(r.s - 0.8, r.u)) / 1.6 / Course.per_m(r.s, r.u)
 	var gu := (Course.ground_h(r.s, r.u + 0.8) - Course.ground_h(r.s, r.u - 0.8)) / 1.6
-	var d := rig.sink_depth(Transform3D(Basis(Vector3.UP, -yaw).scaled_local(size), Vector3.ZERO) * rig.transform, g0 - wp.y, gs, gu)
+	var d := rig.sink_depth(Transform3D(Basis(Vector3.UP, Course.road_a(r.s) - yaw).scaled_local(size), Vector3.ZERO) * rig.transform, g0 - wp.y, gs, gu)
 	if d > 0.0:
 		rig.position.y += d / size.y
 

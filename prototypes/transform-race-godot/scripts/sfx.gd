@@ -2,6 +2,7 @@
 # 소리: 녹음된 소리와 음악(assets/sound), 그리고 신호음 같은 짧은 합성음.
 # 규칙과 크기는 브라우저판 sound.js 를 그대로 옮겼다.
 #   대부분의 소리는 watch() 가 매 프레임 선수들의 상태가 바뀐 것을 보고 낸다 (변신, 공격, 날아감, 착지, 발소리).
+#   울음소리는 사용자가 빼라고 했다 (2026-12-26). 다시 넣지 말 것.
 #   그래서 컴퓨터 선수도, 온라인으로 받은 다른 사람의 선수도 같은 소리가 난다.
 #   남의 소리는 거리만큼 작고 옆으로 치우쳐 들린다. 음악, 드리프트, 부스터 바람, 바퀴 종은 나만 듣는다.
 class_name Sfx
@@ -13,14 +14,14 @@ signal played(id: String, vol: float, pan: float, rate: float, mine: bool)
 const RATE := 22050
 const DIR := "res://assets/sound/"
 const MUSIC := 0.34 # 음악은 효과음 아래에 깔린다
-const VOL := {voice = 0.8, whoosh = 0.6, hit = 0.9, fly = 0.55, thud = 0.8, poof = 0.75, sit = 0.8, step_me = 0.3, step_other = 0.18, loop = 0.42, tier = 0.7, turbo = 0.75, ignite = 0.85, pad = 0.7, jump = 0.5, smash = 0.8, bell = 0.75, moo = 0.8, crowd = 0.5, result = 0.6}
-const MASTER_DB := -6.0 # 다 겹치면 한계를 5.6 dB 넘어서 (8명 경주를 녹음해 잰 값) 전체를 그만큼 낮춘다. 소리끼리의 크기 비율은 그대로다
+const VOL := {whoosh = 0.6, hit = 0.9, fly = 0.55, thud = 0.8, poof = 0.75, sit = 0.8, step_me = 0.3, step_other = 0.18, loop = 0.42, tier = 0.7, turbo = 0.75, ignite = 0.85, pad = 0.7, jump = 0.5, smash = 0.8, bell = 0.75, moo = 0.8, crowd = 0.5, result = 0.6}
+const MASTER_DB := -2.5 # 전체 크기 (브라우저판과 같은 0.75배). 8명 경주를 녹음해 재면 다 겹쳐도 가장 큰 곳이 0 dB 를 넘지 않고, 평균은 -19 LUFS 쯤이다
+const LIMIT_DB := -1.0 # 그래도 이보다 커지면 눌러 준다
 const NEAR := 6.0 # 남의 소리: 여기까지는 그대로
 const FAR := 45.0 # 여기서 0
 const OTHER := 0.7
 const PAN := 0.5
 const GAP := 0.08 # 같은 소리의 최소 간격
-const VOICE_GAP := 1.2 # 한 선수의 울음소리 간격
 const MAX_VOICES := 16 # 이만큼 울리고 있으면 발소리는 포기한다
 const POOL := 32
 const FADE := 0.15 # 이어지는 소리가 켜지고 꺼지는 시간
@@ -36,7 +37,6 @@ const STEP_NEAR := 3 # 발소리를 내는 남의 선수 수
 ## 시작 화면의 "소리 듣기" 에 나오는 순서와 이름
 const LIST := [
 	["bgm_race", "배경 음악"], ["bgm_result", "결과 음악"],
-	["vo_goose", "거위"], ["vo_capybara", "카피바라"], ["vo_human", "사람"], ["vo_kangaroo", "캥거루"], ["vo_giraffe", "기린"], ["vo_rhino", "코뿔소"], ["vo_elephant", "코끼리"], ["vo_trex", "티라노"],
 	["fs_webbed", "물갈퀴 발"], ["fs_paws", "작은 발"], ["fs_sneaker", "운동화"], ["fs_hoof", "발굽"], ["fs_heavy", "무거운 발"], ["fs_hop", "깡충"],
 	["atk_whoosh", "휘두르기"], ["hit_impact_a", "맞음 1"], ["hit_impact_b", "맞음 2"], ["fly_away", "날아감"], ["land_thud", "착지"], ["capy_sit", "올라타기"],
 	["drift_loop", "드리프트"], ["drift_tier", "드리프트 단계"], ["turbo_burst", "미니 터보"], ["boost_ignite", "부스터"], ["boost_wind_loop", "부스터 바람"], ["boost_pad", "가속 발판"],
@@ -62,7 +62,6 @@ class Seen:
 	var ride := false
 	var s := 0.0
 	var walked := 0.0
-	var voice_t := -9.0
 	var step_t := -9.0
 
 
@@ -105,7 +104,7 @@ func _ready() -> void:
 	_bus("Sfx", "Master")
 	var lim := AudioEffectHardLimiter.new() # 여럿이 겹쳐도 찢어지지 않게
 	lim.pre_gain_db = MASTER_DB
-	lim.ceiling_db = -0.5
+	lim.ceiling_db = LIMIT_DB
 	AudioServer.add_bus_effect(0, lim)
 	for q in LIST:
 		var id: String = q[0]
@@ -147,14 +146,19 @@ func _bus(bus: String, send: String) -> int:
 
 # ───────── 녹음된 소리 ─────────
 
-## 한 번 나는 소리. o: rate 빠르기, jit 빠르기 흔들기, vjit 크기 흔들기, gap 같은 소리 최소 간격, low 자리가 없으면 포기, pan 좌우(-1..1), other 남의 소리
+## 한 번 나는 소리. o: rate 빠르기, jit 빠르기 흔들기, vjit 크기 흔들기, gap 같은 소리 최소 간격, low 자리가 없으면 포기, pan 좌우(-1..1), other 남의 소리, key 간격을 함께 재는 이름
 func play(id: String, vol: float, o: Dictionary = {}) -> void:
-	var key := id + ("~" if o.get("other", false) else "") # 남의 소리 때문에 내 소리가 빠지지 않게 간격을 따로 잰다
-	if muted or not _on or _clock - float(_last.get(key, -9.0)) < o.get("gap", GAP):
+	if muted or not _on:
+		return
+	# 남의 소리 때문에 내 소리가 빠지지는 않는다. 내 소리가 방금 났으면 남의 같은 소리는 쉰다
+	var key: String = o.get("key", id)
+	var other: bool = o.get("other", false)
+	var gap: float = o.get("gap", GAP)
+	if _clock - float(_last.get(key, -9.0)) < gap or (other and _clock - float(_last.get("~" + key, -9.0)) < gap):
 		return
 	if o.get("low", false) and sounding() >= MAX_VOICES:
 		return
-	_last[key] = _clock
+	_last["~" + key if other else key] = _clock
 	var rate: float = o.get("rate", 1.0) * (1.0 + _rng.randf_range(-1.0, 1.0) * o.get("jit", 0.0))
 	vol *= 1.0 + _rng.randf_range(-1.0, 1.0) * o.get("vjit", 0.0)
 	var pan: float = o.get("pan", 0.0)
@@ -171,7 +175,7 @@ func play(id: String, vol: float, o: Dictionary = {}) -> void:
 	q.player.pitch_scale = rate
 	q.player.volume_linear = vol * (l + r) * 0.5
 	q.player.play()
-	played.emit(id, vol, pan, rate, not o.get("other", false))
+	played.emit(id, vol, pan, rate, not other)
 
 
 ## 코스 위 (s, u) 에서 나는 소리: 내 선수면 그대로, 남이면 거리만큼 작게
@@ -299,15 +303,13 @@ func _watch_racer(q: Seen, quiet: bool, close: Array) -> void:
 	if r.form != q.form:
 		q.form = r.form
 		at("transform_poof", r.s, r.u, mine, VOL.poof, {gap = 0.1})
-		_voice(q, mine)
 	if r.atk_n != q.atk_n:
 		q.atk_n = r.atk_n
 		at("atk_whoosh", r.s, r.u, mine, VOL.whoosh, {jit = 0.06})
-		_voice(q, mine)
 	if flying != q.fly:
 		q.fly = flying
 		if flying:
-			at(_impact(), r.s, r.u, mine, VOL.hit, {jit = 0.05, gap = 0.15})
+			at(_impact(), r.s, r.u, mine, VOL.hit, {jit = 0.05, gap = 0.15, key = "hit"})
 			at("fly_away", r.s, r.u, mine, VOL.fly, {jit = 0.04, gap = 0.3})
 			if mine:
 				duck()
@@ -338,13 +340,6 @@ func _watch_racer(q: Seen, quiet: bool, close: Array) -> void:
 	at(S[0], r.s, r.u, mine, VOL.step_me if mine else VOL.step_other, {rate = S[2], jit = 0.08, vjit = 0.15, gap = 0.03, low = true})
 
 
-func _voice(q: Seen, mine: bool) -> void:
-	if _clock - q.voice_t < VOICE_GAP or not _clips.has("vo_" + q.r.form):
-		return
-	q.voice_t = _clock
-	at("vo_" + q.r.form, q.r.s, q.r.u, mine, VOL.voice, {jit = 0.03, gap = 0.2})
-
-
 func _impact() -> String:
 	return "hit_impact_a" if _rng.randf() < 0.5 else "hit_impact_b"
 
@@ -360,7 +355,7 @@ func jump() -> void: play("jump", VOL.jump, {jit = 0.04})
 func pad() -> void: play("boost_pad", VOL.pad)
 func moo() -> void: play("cow_moo", VOL.moo, {gap = 2.0})
 func hit() -> void:
-	play(_impact(), VOL.hit, {jit = 0.05, gap = 0.15})
+	play(_impact(), VOL.hit, {jit = 0.05, gap = 0.15, key = "hit"})
 	duck()
 func fire() -> void:
 	play("boost_ignite", VOL.ignite)
